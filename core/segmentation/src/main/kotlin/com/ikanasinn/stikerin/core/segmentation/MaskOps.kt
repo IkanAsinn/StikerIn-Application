@@ -1,0 +1,95 @@
+package com.ikanasinn.stikerin.core.segmentation
+
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.roundToInt
+
+/** Pure mask operations (no Android types), so they are unit-testable on the JVM. */
+object MaskOps {
+    /** Converts ML Kit foreground confidences (0..1, row-major) to a mask. */
+    fun fromConfidence(confidence: FloatArray, width: Int, height: Int): AlphaMask {
+        require(confidence.size == width * height) { "Confidence size does not match $width x $height" }
+        val alpha = ByteArray(confidence.size) { i -> (confidence[i].coerceIn(0f, 1f) * 255f).roundToInt().toByte() }
+        return AlphaMask(width, height, alpha)
+    }
+
+    /**
+     * Shrinks the kept area by [radius] px (min filter, separable). Pulls the edge inside the
+     * subject so no light fringe of the old background stays visible.
+     */
+    fun erode(mask: AlphaMask, radius: Int): AlphaMask {
+        if (radius <= 0) return mask.copy()
+        val w = mask.width
+        val h = mask.height
+        val tmp = IntArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var m = 255
+                for (dx in -radius..radius) {
+                    val v = mask[(x + dx).coerceIn(0, w - 1), y]
+                    if (v < m) m = v
+                }
+                tmp[y * w + x] = m
+            }
+        }
+        val out = AlphaMask(w, h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var m = 255
+                for (dy in -radius..radius) {
+                    val v = tmp[(y + dy).coerceIn(0, h - 1) * w + x]
+                    if (v < m) m = v
+                }
+                out[x, y] = m
+            }
+        }
+        return out
+    }
+
+    /** Softens edges with a separable Gaussian blur of [radius] px. */
+    fun feather(mask: AlphaMask, radius: Float): AlphaMask {
+        if (radius <= 0f) return mask.copy()
+        val kernel = gaussianKernel(radius)
+        val r = kernel.size / 2
+        val w = mask.width
+        val h = mask.height
+        val tmp = FloatArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0f
+                for (k in kernel.indices) sum += kernel[k] * mask[(x + k - r).coerceIn(0, w - 1), y]
+                tmp[y * w + x] = sum
+            }
+        }
+        val out = AlphaMask(w, h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0f
+                for (k in kernel.indices) sum += kernel[k] * tmp[(y + k - r).coerceIn(0, h - 1) * w + x]
+                out[x, y] = sum.roundToInt()
+            }
+        }
+        return out
+    }
+
+    /**
+     * The edge treatment CLAUDE.md requires for automatic masks: shrink by 1 px, then feather
+     * by [AUTO_FEATHER_PX], so there is never a white outline around the subject.
+     */
+    fun refineAutoMask(mask: AlphaMask): AlphaMask = feather(erode(mask, AUTO_ERODE_PX), AUTO_FEATHER_PX)
+
+    const val AUTO_ERODE_PX = 1
+    const val AUTO_FEATHER_PX = 1.5f
+
+    private fun gaussianKernel(radius: Float): FloatArray {
+        val r = ceil(radius).toInt()
+        val sigma = (radius / 2f).coerceAtLeast(0.5f)
+        val k = FloatArray(2 * r + 1) { i ->
+            val d = (i - r).toFloat()
+            exp(-(d * d) / (2f * sigma * sigma))
+        }
+        val total = k.sum()
+        for (i in k.indices) k[i] /= total
+        return k
+    }
+}
