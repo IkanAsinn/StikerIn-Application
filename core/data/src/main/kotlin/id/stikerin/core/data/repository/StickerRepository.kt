@@ -12,6 +12,7 @@ import id.stikerin.core.webp.FitResult
 import id.stikerin.core.webp.StaticStickerEncoder
 import id.stikerin.core.webp.TrayIconMaker
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -63,14 +64,16 @@ class OfflineStickerRepository @Inject constructor(
         val id = UUID.randomUUID().toString()
         val sourceFile = fileStore.stickerSourceFile(packId, id)
         val webpFile = fileStore.stickerWebpFile(packId, id)
+        // Set inside the non-cancellable block, so it is reliable even if the caller is
+        // cancelled while the transaction commits.
         var result: AddStickerResult? = null
         try {
             fileStore.writeAtomically(sourceFile, image.toPng())
             fileStore.writeAtomically(webpFile, webp)
 
-            result = transactions.run {
+            atomically(onCommitted = { result = it }) {
                 // Re-check inside the transaction: the pack may have changed while encoding.
-                precheck(packId)?.let { return@run it }
+                precheck(packId)?.let { return@atomically it }
                 val now = clock.now()
                 val sticker = Sticker(
                     id = id,
@@ -94,12 +97,22 @@ class OfflineStickerRepository @Inject constructor(
                 packDao.bumpVersion(packId, now)
                 AddStickerResult.Success(sticker)
             }
-            result
         } finally {
             // Leave no orphan files when the sticker was not stored (rejected or exception).
             if (result !is AddStickerResult.Success) fileStore.deleteSticker(packId, id)
         }
     }
+
+    /**
+     * Runs [block] in a transaction, then [onCommitted] with its result, both non-cancellable.
+     * A caller cancelled mid-commit still gets CancellationException afterwards, but the work
+     * that depends on the commit (recording the result, deleting files) has already happened,
+     * so cleanup never mistakes committed work for failed work.
+     */
+    private suspend fun <T> atomically(
+        onCommitted: (T) -> Unit = {},
+        block: suspend () -> T,
+    ): T = withContext(NonCancellable) { transactions.run(block).also(onCommitted) }
 
     private suspend fun precheck(packId: String): AddStickerResult? {
         val pack = packDao.get(packId) ?: return AddStickerResult.PackNotFound
@@ -109,28 +122,28 @@ class OfflineStickerRepository @Inject constructor(
     }
 
     override suspend fun updateEmojis(stickerId: String, emojis: List<String>) = withContext(io) {
-        transactions.run {
-            val sticker = stickerDao.get(stickerId) ?: return@run
+        atomically {
+            val sticker = stickerDao.get(stickerId) ?: return@atomically
             stickerDao.updateEmojis(stickerId, encodeEmojis(emojis))
             packDao.bumpVersion(sticker.packId, clock.now())
         }
     }
 
     override suspend fun deleteSticker(stickerId: String) = withContext(io) {
-        val packId = transactions.run {
-            val sticker = stickerDao.get(stickerId) ?: return@run null
+        // Files go only after the rows are committed, so the provider never lists a missing file.
+        atomically(onCommitted = { packId -> packId?.let { fileStore.deleteSticker(it, stickerId) } }) {
+            val sticker = stickerDao.get(stickerId) ?: return@atomically null
             stickerDao.delete(stickerId)
             // Keep order dense.
             stickerDao.reorder(stickerDao.getForPack(sticker.packId).map { it.id })
             packDao.bumpVersion(sticker.packId, clock.now())
             sticker.packId
-        } ?: return@withContext
-        // Files go only after the rows are committed, so the provider never lists a missing file.
-        fileStore.deleteSticker(packId, stickerId)
+        }
+        Unit
     }
 
     override suspend fun reorder(packId: String, orderedIds: List<String>) = withContext(io) {
-        transactions.run {
+        atomically {
             val existing = stickerDao.getForPack(packId).map { it.id }.toSet()
             require(orderedIds.toSet() == existing && orderedIds.size == existing.size) {
                 "orderedIds must contain exactly the pack's stickers"

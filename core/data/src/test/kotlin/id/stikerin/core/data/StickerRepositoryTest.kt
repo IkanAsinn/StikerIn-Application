@@ -2,9 +2,15 @@ package id.stikerin.core.data
 
 import com.google.common.truth.Truth.assertThat
 import id.stikerin.core.data.repository.AddStickerResult
+import id.stikerin.core.data.repository.OfflineStickerRepository
+import id.stikerin.core.database.RoomTransactionRunner
+import id.stikerin.core.database.TransactionRunner
 import id.stikerin.core.model.StickerSource
 import id.stikerin.core.webp.FitResult
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -173,5 +179,52 @@ class StickerRepositoryTest : RepositoryTestBase() {
         assertThat(packs.setTrayIconFromSticker(pack.id, sticker.id)).isTrue()
 
         assertThat(packs.observePack(pack.id).first()!!.pack.version).isEqualTo(before + 1)
+    }
+
+    /**
+     * A real transaction runner that cancels [caller] as the transaction finishes, so the commit
+     * succeeds but the caller resumes already cancelled.
+     */
+    private inner class CancelAfterCommitRunner : TransactionRunner {
+        private val real = RoomTransactionRunner(db)
+        var caller: Job? = null
+        override suspend fun <T> run(block: suspend () -> T): T = real.run { block().also { caller?.cancel() } }
+    }
+
+    private fun repositoryWith(runner: TransactionRunner) = OfflineStickerRepository(
+        db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, runner, dispatcher, clock,
+    )
+
+    @Test
+    fun addStaticSticker_cancelledRightAfterCommit_keepsStoredStickerFiles() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B")
+        val runner = CancelAfterCommitRunner()
+        val repo = repositoryWith(runner)
+
+        val job = launch(start = CoroutineStart.LAZY) { repo.addStaticSticker(pack.id, bitmap(), listOf("😀")) }
+        runner.caller = job
+        job.start()
+        job.join()
+
+        val stored = packs.observePack(pack.id).first()!!.stickers.single()
+        assertThat(File(stored.renderedPath!!).exists()).isTrue()
+        assertThat(File((stored.source as StickerSource.Image).path).exists()).isTrue()
+    }
+
+    @Test
+    fun deleteSticker_cancelledRightAfterCommit_stillDeletesFiles() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B")
+        val sticker = (stickers.addStaticSticker(pack.id, bitmap(), listOf("😀")) as AddStickerResult.Success).sticker
+        val runner = CancelAfterCommitRunner()
+        val repo = repositoryWith(runner)
+
+        val job = launch(start = CoroutineStart.LAZY) { repo.deleteSticker(sticker.id) }
+        runner.caller = job
+        job.start()
+        job.join()
+
+        assertThat(packs.observePack(pack.id).first()!!.stickers).isEmpty()
+        assertThat(File(sticker.renderedPath!!).exists()).isFalse()
+        assertThat(File((sticker.source as StickerSource.Image).path).exists()).isFalse()
     }
 }
