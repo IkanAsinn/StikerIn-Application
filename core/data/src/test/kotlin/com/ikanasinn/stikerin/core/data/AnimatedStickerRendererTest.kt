@@ -76,7 +76,7 @@ class AnimatedStickerRendererTest : RepositoryTestBase() {
 
     @Test
     fun frameCache_roundTripsPixels() {
-        val cache = checkNotNull(RenderedFrameCache.create(8, tempFolder.newFolder("frames")))
+        val cache = checkNotNull(RenderedFrameCache.create(8, frames = 3, dir = tempFolder.newFolder("frames")))
         val colors = listOf(Color.RED, Color.argb(128, 0, 255, 0), Color.TRANSPARENT)
         cache.use {
             colors.forEach { color -> it.append(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }) }

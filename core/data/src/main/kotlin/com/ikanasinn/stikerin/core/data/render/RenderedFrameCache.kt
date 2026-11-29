@@ -68,12 +68,23 @@ internal class RenderedFrameCache private constructor(private val file: File, pr
         /** Files from a process that died mid-encode are removed after this long. */
         private const val STALE_MS = 60 * 60 * 1000L
 
-        /** A new cache in [dir], or null when it cannot be created (the caller then renders live). */
-        fun create(size: Int, dir: File = File(System.getProperty("java.io.tmpdir") ?: ".")): RenderedFrameCache? = try {
+        /** Free space left for everything else on the device after the cache is full. */
+        private const val RESERVE_BYTES = 256L * 1024 * 1024
+
+        /**
+         * A new cache in [dir] for [frames] frames, or null when it cannot be created or would
+         * leave the disk nearly full (the caller then renders live).
+         */
+        fun create(
+            size: Int,
+            frames: Int,
+            dir: File = File(System.getProperty("java.io.tmpdir") ?: "."),
+        ): RenderedFrameCache? = try {
             dir.mkdirs()
             val cutoff = System.currentTimeMillis() - STALE_MS
             dir.listFiles { f -> f.name.startsWith(PREFIX) && f.lastModified() < cutoff }?.forEach { it.delete() }
-            RenderedFrameCache(File.createTempFile(PREFIX, ".raw", dir), size)
+            val needed = frames.toLong() * size * size * BYTES_PER_PIXEL
+            if (dir.usableSpace < needed + RESERVE_BYTES) null else RenderedFrameCache(File.createTempFile(PREFIX, ".raw", dir), size)
         } catch (e: IOException) {
             null
         } catch (e: SecurityException) {

@@ -84,7 +84,7 @@ class AnimatedStickerRenderer @Inject constructor(
         return sources.open(source).use { frames ->
             val times = sampleTimes(source.trimStartMs, source.trimEndMs, source.fps, frames.durationMs)
             val render = renderFrame(source.crop, layers, images, effect)
-            val cache = RenderedFrameCache.create(StickerRenderer.STICKER_SIZE)
+            val cache = RenderedFrameCache.create(StickerRenderer.STICKER_SIZE, times.size)
             try {
                 val stream = cachingStream(frames, times, render, cache, context)
                 encoder.encode(times.size, source.fps, stream, maxBytes)
