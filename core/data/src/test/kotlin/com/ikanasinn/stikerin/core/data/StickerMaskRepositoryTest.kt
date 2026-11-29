@@ -186,7 +186,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
             object : TransactionRunner {
                 override suspend fun <T> run(block: suspend () -> T): T = throw IOException("disk full")
             },
-            dispatcher, clock,
+            io, clock,
         )
         val before = version(sticker.packId)
         val filesBefore = File(sticker.renderedPath!!).parentFile!!.list()!!.toSet()
@@ -215,7 +215,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
                     return real.run(block)
                 }
             },
-            dispatcher, clock,
+            io, clock,
         )
 
         val result = racing.updateMaskOnly(sticker.id, leftHalfMask(), false)

@@ -17,6 +17,7 @@ import com.ikanasinn.stikerin.core.database.StikerinDatabase
 import com.ikanasinn.stikerin.core.webp.FitResult
 import com.ikanasinn.stikerin.core.webp.StaticStickerEncoder
 import com.ikanasinn.stikerin.core.webp.TrayIconMaker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Before
@@ -60,7 +61,16 @@ abstract class RepositoryTestBase {
     protected val encoder = FakeEncoder()
     protected val trayMaker = FakeTrayMaker()
     protected val clock = FakeClock()
+    /** Runs the tests themselves. */
     protected val dispatcher = UnconfinedTestDispatcher()
+
+    /**
+     * The repositories' IO dispatcher. It must really switch threads, like `Dispatchers.IO` in the
+     * app: with an unconfined one, work resumed by Room keeps running on Room's single transaction
+     * thread, and a test that writes from inside the encoder (`duringEncode`) then waits for a
+     * transaction that can only start after it returns, which hangs the build.
+     */
+    protected val io = Dispatchers.IO
     protected val renderer = StickerRenderer(TypefaceResolver { Typeface.DEFAULT })
     protected lateinit var packs: OfflinePackRepository
     protected lateinit var stickers: OfflineStickerRepository
@@ -73,10 +83,10 @@ abstract class RepositoryTestBase {
             .build()
         fileStore = FileStore(tempFolder.newFolder("packs"))
         packs = OfflinePackRepository(
-            db.packDao(), db.stickerDao(), fileStore, trayMaker, renderer, RoomTransactionRunner(db), dispatcher, clock,
+            db.packDao(), db.stickerDao(), fileStore, trayMaker, renderer, RoomTransactionRunner(db), io, clock,
         )
         stickers = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, RoomTransactionRunner(db), dispatcher, clock,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, RoomTransactionRunner(db), io, clock,
         )
     }
 
