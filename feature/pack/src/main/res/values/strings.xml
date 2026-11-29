@@ -39,6 +39,7 @@
 
     <string name="pack_issues_title">Pack belum siap</string>
     <string name="pack_issues_ok">Mengerti</string>
+    <string name="pack_issue_item">• %1$s</string>
     <string name="issue_invalid_identifier">ID pack tidak valid.</string>
     <string name="issue_name_missing">Nama pack masih kosong.</string>
     <string name="issue_name_too_long">Nama pack maksimal %1$d karakter.</string>

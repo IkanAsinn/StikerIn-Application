@@ -135,7 +135,9 @@ fun PackScreen(
             title = { Text(stringResource(R.string.pack_issues_title), style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    list.forEach { Text("• " + issueText(it), style = MaterialTheme.typography.bodyMedium) }
+                    list.forEach {
+                        Text(stringResource(R.string.pack_issue_item, issueText(it)), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             },
             confirmButton = {
