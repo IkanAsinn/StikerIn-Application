@@ -1,8 +1,10 @@
 name: build-apk
 
+# Pushes to phase branches are built through their pull request only: building both the push
+# and the pull_request event ran every commit twice, on two runners.
 on:
   push:
-    branches: [main, 'phase-*']
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -10,14 +12,16 @@ on:
 permissions:
   contents: write
 
+# A new commit on a pull request cancels the older run of the same pull request.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # A normal run takes about 4 minutes; each Gradle test task also stops itself after 8.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
