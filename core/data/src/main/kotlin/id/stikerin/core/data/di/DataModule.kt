@@ -1,0 +1,62 @@
+package id.stikerin.core.data.di
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import id.stikerin.core.data.file.FileStore
+import id.stikerin.core.data.repository.DataStoreUserPreferencesRepository
+import id.stikerin.core.data.repository.OfflinePackRepository
+import id.stikerin.core.data.repository.OfflineStickerRepository
+import id.stikerin.core.data.repository.PackRepository
+import id.stikerin.core.data.repository.StickerRepository
+import id.stikerin.core.data.repository.UserPreferencesRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import java.io.File
+import javax.inject.Qualifier
+import javax.inject.Singleton
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class IoDispatcher
+
+private val Context.preferences: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class DataModule {
+    @Binds
+    @Singleton
+    abstract fun bindPackRepository(impl: OfflinePackRepository): PackRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindStickerRepository(impl: OfflineStickerRepository): StickerRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindUserPreferences(impl: DataStoreUserPreferencesRepository): UserPreferencesRepository
+
+    companion object {
+        @Provides
+        @IoDispatcher
+        fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+        @Provides
+        @Singleton
+        fun provideFileStore(@ApplicationContext context: Context): FileStore =
+            FileStore(File(context.filesDir, "packs"))
+
+        @Provides
+        @Singleton
+        fun provideDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+            context.preferences
+    }
+}

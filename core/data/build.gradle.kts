@@ -1,0 +1,21 @@
+plugins {
+    alias(libs.plugins.stikerin.android.library)
+    alias(libs.plugins.stikerin.hilt)
+}
+
+android {
+    namespace = "id.stikerin.core.data"
+}
+
+dependencies {
+    api(project(":core:model"))
+    api(project(":core:webp"))
+    implementation(project(":core:database"))
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.turbine)
+}
