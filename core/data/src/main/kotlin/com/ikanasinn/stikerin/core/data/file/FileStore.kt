@@ -58,6 +58,7 @@ class FileStore(private val rootDir: File) {
         if (path == null) return
         val file = File(path)
         if (file.parentFile?.canonicalFile == packDir(packId).canonicalFile) file.delete()
+        deleteDirIfEmpty(packId)
     }
 
     /** Writes via a temp file + rename so a reader never sees a half-written file. */
@@ -87,6 +88,16 @@ class FileStore(private val rootDir: File) {
             if (isMask || isWebp) file.delete()
         }
         layerFiles(packId, stickerId).forEach { it.delete() }
+        deleteDirIfEmpty(packId)
+    }
+
+    /**
+     * A write racing a pack deletion recreates the directory; once its files are cleaned up
+     * the empty directory would stay forever. Writes create it again whenever needed.
+     */
+    private fun deleteDirIfEmpty(packId: String) {
+        val dir = packDir(packId)
+        if (dir.list()?.isEmpty() == true) dir.delete()
     }
 
     private fun String?.suffix(): String = if (this == null) "" else "_${requireSafe()}"
