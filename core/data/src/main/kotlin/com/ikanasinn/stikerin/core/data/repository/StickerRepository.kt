@@ -201,25 +201,26 @@ class OfflineStickerRepository @Inject constructor(
             } else {
                 StickerSource.Video(sourceFile.path, 0, 0, crop = crop)
             }
-            val prepared = runCatching {
-                val length = animated.durationMs(probe)
-                val requested = probe.withTiming(
-                    0,
-                    minOf(length, StickerSource.Animated.DEFAULT_DURATION_MS).coerceAtLeast(1),
-                    StickerSource.Animated.DEFAULT_FPS,
-                )
-                val fit = animated.encode(requested, emptyList(), emptyMap(), null)
-                val tray = if (fit is AnimatedFitResult.Success && packDao.get(packId)?.trayIconPath == null) {
-                    trayIconMaker.encode(animated.firstFrame(requested))
-                } else {
-                    null
-                }
-                Triple(requested, fit, tray)
-            }.getOrElse { e ->
-                if (e is CancellationException) throw e
+            // Only a source that cannot be opened is "unreadable". Failures while encoding
+            // (out of memory, the native encoder) propagate, so the UI reports a failed save.
+            val length = try {
+                animated.durationMs(probe)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 return@withContext AddStickerResult.UnreadableSource
             }
-            val (requested, fit, trayPng) = prepared
+            val requested = probe.withTiming(
+                0,
+                minOf(length, StickerSource.Animated.DEFAULT_DURATION_MS).coerceAtLeast(1),
+                StickerSource.Animated.DEFAULT_FPS,
+            )
+            val fit = animated.encode(requested, emptyList(), emptyMap(), null)
+            val trayPng = if (fit is AnimatedFitResult.Success && packDao.get(packId)?.trayIconPath == null) {
+                trayIconMaker.encode(animated.firstFrame(requested))
+            } else {
+                null
+            }
             val encoded = when (fit) {
                 is AnimatedFitResult.Success -> fit
                 is AnimatedFitResult.TooLarge -> return@withContext AddStickerResult.TooLarge(fit.smallestSize, fit.limitBytes)
@@ -344,12 +345,9 @@ class OfflineStickerRepository @Inject constructor(
             }
             is StickerSource.Animated -> {
                 val requested = edit.timing?.let { current.withTiming(it.trimStartMs, it.trimEndMs, it.fps) } ?: current
-                val fit = runCatching { animated.encode(requested, layers, edit.images, effect) }
-                    .getOrElse { e ->
-                        if (e is CancellationException) throw e
-                        return@withContext UpdateStickerResult.NotFound
-                    }
-                when (fit) {
+                // A missing source means the sticker is gone; encoding failures propagate.
+                if (!File(current.path).isFile) return@withContext UpdateStickerResult.NotFound
+                when (val fit = animated.encode(requested, layers, edit.images, effect)) {
                     is AnimatedFitResult.Success -> {
                         val kept = requested.kept(fit)
                         val tray = if (isTraySticker) trayIconMaker.encode(animated.renderFirstFrame(kept, layers, edit.images, effect)) else null

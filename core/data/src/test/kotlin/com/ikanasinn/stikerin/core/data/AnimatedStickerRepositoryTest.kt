@@ -129,6 +129,40 @@ class AnimatedStickerRepositoryTest : RepositoryTestBase() {
     }
 
     @Test
+    fun addAnimated_encoderFailure_propagates_andLeavesNoFiles() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B", isAnimated = true)
+        animatedEncoder.failure = IllegalStateException("Animated WebP encoding failed")
+
+        // Not "unreadable": the source opened fine, saving failed.
+        val error = runCatching { addAnimated(pack.id) }.exceptionOrNull()
+
+        assertThat(error).isInstanceOf(IllegalStateException::class.java)
+        assertThat(fileStore.packDir(pack.id).listFiles().orEmpty().toList()).isEmpty()
+        assertThat(packs.observePack(pack.id).first()!!.stickers).isEmpty()
+    }
+
+    @Test
+    fun updateSticker_animated_encoderFailure_propagates_insteadOfNotFound() = runTest(dispatcher) {
+        val sticker = newAnimated()
+        animatedEncoder.failure = OutOfMemoryError()
+
+        val error = runCatching { stickers.updateSticker(sticker.id, StickerEdit(mask = AlphaMask.opaque(512, 512), keepBackground = true, layers = emptyList())) }
+            .exceptionOrNull()
+
+        assertThat(error).isInstanceOf(OutOfMemoryError::class.java)
+        assertThat(packs.observePack(sticker.packId).first()!!.stickers).containsExactly(sticker)
+    }
+
+    @Test
+    fun updateSticker_animated_missingSource_isNotFound() = runTest(dispatcher) {
+        val sticker = newAnimated()
+        File((sticker.source as StickerSource.Gif).path).delete()
+
+        assertThat(stickers.updateSticker(sticker.id, StickerEdit(mask = AlphaMask.opaque(512, 512), keepBackground = true, layers = emptyList())))
+            .isEqualTo(UpdateStickerResult.NotFound)
+    }
+
+    @Test
     fun updateSticker_animated_newTimingAndLayers_reencodes_ignoresMask() = runTest(dispatcher) {
         val sticker = newAnimated()
         val text = Layer.Text(
