@@ -20,12 +20,15 @@ class LayerImage(val bitmap: Bitmap, val mask: AlphaMask?) {
 }
 
 object MaskedImages {
-    /** [source] with [mask] applied; mask edges are always shrunk and feathered (no white fringe). */
+    /**
+     * [source] with [mask] applied. Mask edges are always shrunk and feathered, and edge pixels
+     * take the subject's color instead of the old background's, so there is no white fringe.
+     */
     fun apply(source: Bitmap, mask: AlphaMask?): Bitmap =
         if (mask == null || mask.width != source.width || mask.height != source.height) {
             source
         } else {
-            MaskBitmaps.applyMask(source, MaskOps.refineEdges(mask))
+            MaskBitmaps.applyMask(source, MaskOps.refineEdges(mask), decontaminate = true)
         }
 }
 

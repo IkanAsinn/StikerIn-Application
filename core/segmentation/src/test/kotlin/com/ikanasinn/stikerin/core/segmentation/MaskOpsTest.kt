@@ -80,4 +80,43 @@ class MaskOpsTest {
     fun refineEdges_keepsOpaqueMaskOpaque() {
         assertThat(MaskOps.refineEdges(AlphaMask.opaque(12, 9)).isFullyOpaque).isTrue()
     }
+
+    @Test
+    fun decontaminateEdges_givesEdgePixelsTheSubjectColor_andKeepsTheRest() {
+        // A red subject (x < 4) photographed on white; x = 4 is a half-transparent edge.
+        val w = 8
+        val h = 3
+        val red = 0xFFFF0000.toInt()
+        val white = 0xFFFFFFFF.toInt()
+        val pinkish = 0xFFFF8080.toInt()
+        val pixels = IntArray(w * h) { i ->
+            when (i % w) {
+                in 0..3 -> red
+                4 -> pinkish
+                else -> white
+            }
+        }
+        val mask = AlphaMask(w, h).apply {
+            for (y in 0 until h) {
+                for (x in 0 until w) this[x, y] = if (x < 4) 255 else if (x == 4) 128 else 0
+            }
+        }
+
+        MaskOps.decontaminateEdges(pixels, mask)
+
+        assertThat(pixels[1 * w + 4]).isEqualTo(red)
+        assertThat(pixels[1 * w + 2]).isEqualTo(red)
+        // Fully removed pixels are not touched (their alpha hides them anyway).
+        assertThat(pixels[1 * w + 6]).isEqualTo(white)
+        // Alpha bits of the image itself are kept.
+        assertThat(pixels[1 * w + 4] ushr 24).isEqualTo(0xFF)
+    }
+
+    @Test
+    fun decontaminateEdges_withoutKeptNeighbors_leavesPixel() {
+        val pixels = IntArray(9) { 0xFF123456.toInt() }
+        val mask = AlphaMask(3, 3).apply { this[1, 1] = 100 }
+        MaskOps.decontaminateEdges(pixels, mask, radius = 1)
+        assertThat(pixels[4]).isEqualTo(0xFF123456.toInt())
+    }
 }
