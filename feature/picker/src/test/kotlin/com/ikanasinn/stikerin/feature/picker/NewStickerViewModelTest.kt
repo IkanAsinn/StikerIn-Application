@@ -1,5 +1,6 @@
 package com.ikanasinn.stikerin.feature.picker
 
+import com.ikanasinn.stikerin.core.model.CropState
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -17,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class NewStickerViewModelTest {
@@ -27,6 +29,15 @@ class NewStickerViewModelTest {
         var fail = false
         var renderError: Throwable? = null
         val renders = mutableListOf<CropState>()
+        /** When set, [open] returns it instead of decoding a still image. */
+        var animated: PickedMedia.Animated? = null
+        override fun open(uri: Uri): PickedMedia = animated ?: PickedMedia.Still(decode(uri))
+
+        val released = mutableListOf<File>()
+        override fun release(file: File) {
+            released += file
+        }
+
         override fun decode(uri: Uri, maxSide: Int): Bitmap {
             if (fail) error("cannot decode")
             return Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
@@ -121,6 +132,108 @@ class NewStickerViewModelTest {
             assertThat(awaitItem()).isEmpty()
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    private fun pickVideo() {
+        images.animated = PickedMedia.Animated(
+            File("/cache/source.video"), isGif = false, firstFrame = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888), durationMs = 12_000,
+        )
+    }
+
+    @Test
+    fun pickVideo_showsFirstFrame_andSavesAsAnimatedWithCrop() = runTest {
+        packs.packs.value = listOf(PackWithStickers(testPack("p1").copy(isAnimated = true), emptyList()))
+        pickVideo()
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        assertThat(vm.uiState.value.isAnimated).isTrue()
+        assertThat(vm.uiState.value.image!!.width).isEqualTo(640)
+        vm.onGesture(0f, 0f, 0.1f, 0f, 1.5f)
+        vm.setEmojis(listOf("🔥"))
+        val crop = vm.uiState.value.crop
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved("p1", "a1"))
+        }
+        val added = stickers.addedAnimated.single()
+        assertThat(added.file).isEqualTo(File("/cache/source.video"))
+        assertThat(added.isGif).isFalse()
+        assertThat(added.crop).isEqualTo(crop)
+        assertThat(stickers.added).isEmpty()
+        assertThat(images.renders).isEmpty()
+    }
+
+    @Test
+    fun failedRePick_dropsThePreviousPick_andReleasesItsCopy() = runTest {
+        pickVideo()
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("🔥"))
+        assertThat(vm.uiState.value.canSave).isTrue()
+
+        images.animated = null
+        images.fail = true
+        vm.onImagePicked(Uri.parse("content://media/2"))
+
+        val state = vm.uiState.value
+        assertThat(state.error).isEqualTo(NewStickerError.Decode)
+        assertThat(state.image).isNull()
+        assertThat(state.animated).isNull()
+        assertThat(state.canSave).isFalse()
+        assertThat(images.released).containsExactly(File("/cache/source.video"))
+    }
+
+    @Test
+    fun pickWhileSaving_isIgnored_andKeepsTheSavedUri() = runTest {
+        val handle = SavedStateHandle(mapOf(NewStickerViewModel.PACK_ID_ARG to "p1"))
+        val vm = NewStickerViewModel(handle, packs, stickers, prefs, images, main.dispatcher)
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("🔥"))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        stickers.addGate = gate
+        vm.save()
+        assertThat(vm.uiState.value.saving).isTrue()
+
+        pickVideo()
+        vm.onImagePicked(Uri.parse("content://media/2"))
+
+        assertThat(vm.uiState.value.isAnimated).isFalse()
+        assertThat(handle.get<String>("sourceUri")).isEqualTo(uri.toString())
+        gate.complete(Unit)
+        assertThat(stickers.added).hasSize(1)
+    }
+
+    @Test
+    fun rePick_releasesTheReplacedCopy_only() = runTest {
+        pickVideo()
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        images.animated = images.animated!!.copy(file = File("/cache/second.video"))
+
+        vm.onImagePicked(Uri.parse("content://media/2"))
+
+        assertThat(vm.uiState.value.animated!!.file).isEqualTo(File("/cache/second.video"))
+        assertThat(images.released).containsExactly(File("/cache/source.video"))
+    }
+
+    @Test
+    fun packChoices_followPickedKind_andNewPackIsAnimated() = runTest {
+        packs.packs.value = listOf(
+            PackWithStickers(testPack("p1"), emptyList()),
+            PackWithStickers(testPack("anim").copy(isAnimated = true), emptyList()),
+        )
+        pickVideo()
+        val vm = viewModel(packId = null)
+        vm.packChoices.test {
+            assertThat(awaitItem().map { it.id }).containsExactly("p1")
+            vm.onImagePicked(uri)
+            assertThat(awaitItem().map { it.id }).containsExactly("anim")
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.setEmojis(listOf("😀"))
+        vm.createPackAndSave("Baru", "Tim")
+        assertThat(packs.packs.value.last().pack.isAnimated).isTrue()
+        assertThat(stickers.addedAnimated).hasSize(1)
     }
 
     @Test

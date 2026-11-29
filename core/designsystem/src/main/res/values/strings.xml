@@ -15,4 +15,7 @@
     <string name="ds_pack_author_label">Nama pembuat</string>
     <string name="ds_field_required">Wajib diisi</string>
     <string name="ds_field_too_long">Maksimal %1$d karakter</string>
+    <string name="ds_pack_type_static">Statis</string>
+    <string name="ds_pack_type_animated">Animasi</string>
+    <string name="ds_pack_type_hint">WhatsApp tidak mengizinkan stiker statis dan animasi dalam satu pack. Jenis pack tidak bisa diubah nanti.</string>
 </resources>

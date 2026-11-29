@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.google.common.truth.Truth.assertThat
 import com.ikanasinn.stikerin.core.data.render.LayerPainter
+import com.ikanasinn.stikerin.core.data.repository.AnimatedTiming
 import com.ikanasinn.stikerin.core.designsystem.theme.StikerinTheme
 import com.ikanasinn.stikerin.core.effects.EffectPreset
 import com.ikanasinn.stikerin.core.fonts.FontCategory
@@ -71,13 +72,33 @@ class EditorScreenTest {
     }
 
     @Test
-    fun tabs_switch_andAnimationIsComingSoon() {
+    fun tabs_switch_andAnimationIsOnlyForAnimatedStickers() {
         val tabs = mutableListOf<EditorTab>()
         render(state(EditorTab.Mask), EditorActions(onTab = { tabs += it }))
         compose.onNodeWithContentDescription("Teks").performClick()
         compose.onNodeWithContentDescription("Efek").performClick()
-        compose.onNodeWithContentDescription("Animasi, segera hadir").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Animasi, hanya untuk stiker dari GIF atau video").assertIsNotEnabled()
         assertThat(tabs).containsExactly(EditorTab.Text, EditorTab.Effect).inOrder()
+    }
+
+    @Test
+    fun animationTab_showsTimingFpsAndEstimate_andPicksFps() {
+        val edits = mutableListOf<AnimationEdit>()
+        var toggled = false
+        render(
+            state(EditorTab.Animation).copy(
+                timing = AnimatedTiming(1_000, 3_500, 15),
+                animation = AnimationUi(durationMs = 6_000, estimateBytes = 620 * 1024),
+            ),
+            EditorActions(onAnimationEdit = { edits += it }, onTogglePlayback = { toggled = true }),
+        )
+        compose.onNodeWithContentDescription("Mask, tidak tersedia: stiker animasi memakai latar asli").assertIsNotEnabled()
+        compose.onNodeWithText("Durasi 2.5 dtk").assertIsDisplayed()
+        compose.onNodeWithText("Perkiraan ukuran ≈ 620 KB (maks. 500 KB)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("20 fps").performScrollTo().performClick()
+        compose.onNodeWithText("Putar pratinjau").performScrollTo().performClick()
+        assertThat(edits).containsExactly(AnimationEdit.Fps(20))
+        assertThat(toggled).isTrue()
     }
 
     @Test

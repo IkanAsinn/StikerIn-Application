@@ -1,6 +1,7 @@
 package com.ikanasinn.stikerin.feature.editor
 
 import android.graphics.Bitmap
+import com.ikanasinn.stikerin.core.data.repository.AnimatedTiming
 import com.ikanasinn.stikerin.core.fonts.FontCategory
 import com.ikanasinn.stikerin.core.fonts.FontInfo
 import com.ikanasinn.stikerin.core.model.Layer
@@ -10,14 +11,26 @@ import com.ikanasinn.stikerin.feature.editor.mask.BrushSettings
 
 enum class PreviewBackground { Checker, White, Black }
 
-/** The bottom bar of the editor. [Animation] arrives in Fase 4. */
-enum class EditorTab(val available: Boolean) {
-    Mask(true),
-    Text(true),
-    Image(true),
-    Effect(true),
-    Animation(false),
+/** The bottom bar of the editor. Mask is for static stickers only, Animation for animated ones. */
+enum class EditorTab {
+    Mask,
+    Text,
+    Image,
+    Effect,
+    Animation,
 }
+
+/** What the Animasi tab shows besides the (undoable) [AnimatedTiming]. */
+data class AnimationUi(
+    /** Length of the whole source. */
+    val durationMs: Long,
+    val thumbnails: List<Bitmap> = emptyList(),
+    /** Expected file size; null while it is being computed. */
+    val estimateBytes: Int? = null,
+    val playing: Boolean = false,
+    /** Playback frames are being prepared. */
+    val preparing: Boolean = false,
+)
 
 /** The two sub-tabs of the Teks tab. */
 enum class TextSubTab { Font, Style }
@@ -93,7 +106,21 @@ data class EditorUiState(
     val saving: Boolean = false,
     val confirmDiscard: Boolean = false,
     val error: EditorError? = null,
+    /** Trim and fps of an animated sticker; null for a static one. */
+    val timing: AnimatedTiming? = null,
+    val animation: AnimationUi? = null,
+    /** The frame shown while the clip plays, instead of [source]. */
+    val playbackFrame: Bitmap? = null,
 ) {
+    val isAnimated: Boolean get() = timing != null
+
+    /** Animated stickers keep their background, so they have no Mask tab; static ones no Animasi tab. */
+    fun isTabEnabled(tab: EditorTab): Boolean = when (tab) {
+        EditorTab.Mask -> !isAnimated
+        EditorTab.Animation -> isAnimated
+        else -> true
+    }
+
     val autoBusy: Boolean
         get() = autoStatus is AutoRemoveStatus.Checking ||
             autoStatus is AutoRemoveStatus.Downloading ||
@@ -101,7 +128,7 @@ data class EditorUiState(
 
     /** Editing is locked while saving or while background removal runs. */
     val canEdit: Boolean get() = mask != null && !saving && !autoBusy && !layerAutoBusy
-    val canToggleAuto: Boolean get() = canEdit && autoStatus != AutoRemoveStatus.Unsupported
+    val canToggleAuto: Boolean get() = canEdit && !isAnimated && autoStatus != AutoRemoveStatus.Unsupported
     val canSave: Boolean get() = canEdit && hasChanges
 
     val selectedLayer: Layer? get() = layers.firstOrNull { it.id == selectedLayerId }
@@ -149,4 +176,11 @@ sealed interface EffectEdit {
     data class Saturation(val value: Float) : EffectEdit
     data class Noise(val value: Float) : EffectEdit
     data class KeepTextSharp(val enabled: Boolean) : EffectEdit
+}
+
+/** One change to the timing of an animated sticker. */
+sealed interface AnimationEdit {
+    /** A trim handle moved; [startMs]/[endMs] are where the handles are now. */
+    data class Trim(val startMs: Long, val endMs: Long) : AnimationEdit
+    data class Fps(val fps: Int) : AnimationEdit
 }

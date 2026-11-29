@@ -7,7 +7,14 @@ import android.graphics.Typeface
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.AnimatedStickerRenderer
 import com.ikanasinn.stikerin.core.data.render.StickerRenderer
+import com.ikanasinn.stikerin.core.media.FrameSource
+import com.ikanasinn.stikerin.core.webp.AnimatedFitResult
+import com.ikanasinn.stikerin.core.webp.AnimatedSizeFitter
+import com.ikanasinn.stikerin.core.webp.AnimatedStickerEncoder
+import com.ikanasinn.stikerin.core.webp.FramePlan
+import com.ikanasinn.stikerin.core.webp.FrameStream
 import com.ikanasinn.stikerin.core.fonts.TypefaceResolver
 import com.ikanasinn.stikerin.core.data.repository.Clock
 import com.ikanasinn.stikerin.core.data.repository.OfflinePackRepository
@@ -17,6 +24,7 @@ import com.ikanasinn.stikerin.core.database.StikerinDatabase
 import com.ikanasinn.stikerin.core.webp.FitResult
 import com.ikanasinn.stikerin.core.webp.StaticStickerEncoder
 import com.ikanasinn.stikerin.core.webp.TrayIconMaker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Before
@@ -47,6 +55,50 @@ class FakeTrayMaker : TrayIconMaker {
     }
 }
 
+/** Solid frames, one color per 100 ms, so tests can tell which time a frame came from. */
+class FakeFrameSource(
+    override val width: Int = 640,
+    override val height: Int = 480,
+    override val durationMs: Long = 6_000,
+) : FrameSource {
+    var closed = false
+    /** Calls to [forEachFrame]: each one is a decoding pass over the clip. */
+    var passes = 0
+    /** Called before each frame is handed over. */
+    var onFrame: (index: Int) -> Unit = {}
+    override fun forEachFrame(timesMs: List<Long>, maxSize: Int, action: (Int, Bitmap) -> Unit) {
+        passes++
+        timesMs.forEachIndexed { i, t ->
+            onFrame(i)
+            val shade = ((t / 100) % 256).toInt()
+            action(i, Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(shade, 0, 0)) })
+        }
+    }
+    override fun close() {
+        closed = true
+    }
+}
+
+/** Fits like the real encoder, with each frame "costing" [bytesPerFrame]. */
+class FakeAnimatedEncoder : AnimatedStickerEncoder {
+    var bytesPerFrame = 1_000
+    /** Frames passed to the last encode. */
+    val lastFrames = mutableListOf<Bitmap>()
+    var encodes = 0
+    /** Thrown by every encode when set, like the native encoder failing. */
+    var failure: Throwable? = null
+    override fun encode(frameCount: Int, sourceFps: Int, frames: FrameStream, maxBytes: Int): AnimatedFitResult =
+        AnimatedSizeFitter.fit(frameCount, sourceFps, maxBytes) { plan, quality -> encodeOnce(plan, quality, frames) }
+
+    override fun encodeOnce(plan: FramePlan, quality: Int, frames: FrameStream): ByteArray {
+        encodes++
+        failure?.let { throw it }
+        lastFrames.clear()
+        frames.frames(plan.indices) { lastFrames += it }
+        return ByteArray(plan.indices.size * bytesPerFrame * quality / 75)
+    }
+}
+
 class FakeClock(var time: Long = 1_000L) : Clock() {
     override fun now(): Long = time++
 }
@@ -60,8 +112,20 @@ abstract class RepositoryTestBase {
     protected val encoder = FakeEncoder()
     protected val trayMaker = FakeTrayMaker()
     protected val clock = FakeClock()
+    /** Runs the tests themselves. */
     protected val dispatcher = UnconfinedTestDispatcher()
+
+    /**
+     * The repositories' IO dispatcher. It must really switch threads, like `Dispatchers.IO` in the
+     * app: with an unconfined one, work resumed by Room keeps running on Room's single transaction
+     * thread, and a test that writes from inside the encoder (`duringEncode`) then waits for a
+     * transaction that can only start after it returns, which hangs the build.
+     */
+    protected val io = Dispatchers.IO
     protected val renderer = StickerRenderer(TypefaceResolver { Typeface.DEFAULT })
+    protected val frameSource = FakeFrameSource()
+    protected val animatedEncoder = FakeAnimatedEncoder()
+    protected val animated = AnimatedStickerRenderer(renderer, { frameSource }, animatedEncoder)
     protected lateinit var packs: OfflinePackRepository
     protected lateinit var stickers: OfflineStickerRepository
 
@@ -73,10 +137,10 @@ abstract class RepositoryTestBase {
             .build()
         fileStore = FileStore(tempFolder.newFolder("packs"))
         packs = OfflinePackRepository(
-            db.packDao(), db.stickerDao(), fileStore, trayMaker, renderer, RoomTransactionRunner(db), dispatcher, clock,
+            db.packDao(), db.stickerDao(), fileStore, trayMaker, renderer, animated, RoomTransactionRunner(db), io, clock,
         )
         stickers = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, RoomTransactionRunner(db), dispatcher, clock,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, animated, RoomTransactionRunner(db), io, clock,
         )
     }
 

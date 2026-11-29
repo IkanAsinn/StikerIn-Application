@@ -63,6 +63,7 @@ import com.ikanasinn.stikerin.core.designsystem.component.StikerinTopBar
 import com.ikanasinn.stikerin.core.effects.EffectPreset
 import com.ikanasinn.stikerin.core.fonts.FontCategory
 import com.ikanasinn.stikerin.core.model.Layer
+import com.ikanasinn.stikerin.feature.editor.animation.AnimationPanel
 import com.ikanasinn.stikerin.feature.editor.canvas.CanvasCallbacks
 import com.ikanasinn.stikerin.feature.editor.canvas.CanvasContent
 import com.ikanasinn.stikerin.feature.editor.canvas.CanvasMode
@@ -122,6 +123,8 @@ fun EditorScreen(
             onBrushMode = viewModel::setBrushMode,
             onBrushRadius = viewModel::setBrushRadius,
             onBrushFeather = viewModel::setBrushFeather,
+            onSmartEdge = viewModel::setSmartEdge,
+            onSmartTolerance = viewModel::setSmartTolerance,
             onPreview = viewModel::setPreview,
             canvas = CanvasCallbacks(
                 onStrokeStart = viewModel::strokeStart,
@@ -155,6 +158,8 @@ fun EditorScreen(
             onRestoreImageBackground = viewModel::restoreImageBackground,
             onEffectPreset = viewModel::setEffectPreset,
             onEffectEdit = viewModel::editEffect,
+            onAnimationEdit = viewModel::editAnimation,
+            onTogglePlayback = viewModel::togglePlayback,
         ),
     )
 
@@ -191,6 +196,8 @@ internal class EditorActions(
     val onBrushMode: (BrushMode) -> Unit = {},
     val onBrushRadius: (Float) -> Unit = {},
     val onBrushFeather: (Float) -> Unit = {},
+    val onSmartEdge: (Boolean) -> Unit = {},
+    val onSmartTolerance: (Float) -> Unit = {},
     val onPreview: (PreviewBackground) -> Unit = {},
     val canvas: CanvasCallbacks = CanvasCallbacks(),
     val onSelectLayer: (String) -> Unit = {},
@@ -214,6 +221,8 @@ internal class EditorActions(
     val onRestoreImageBackground: () -> Unit = {},
     val onEffectPreset: (EffectPreset) -> Unit = {},
     val onEffectEdit: (EffectEdit) -> Unit = {},
+    val onAnimationEdit: (AnimationEdit) -> Unit = {},
+    val onTogglePlayback: () -> Unit = {},
 )
 
 @Composable
@@ -247,7 +256,7 @@ internal fun EditorContent(
                 },
             )
         },
-        bottomBar = { EditorTabBar(state.tab, actions.onTab) },
+        bottomBar = { EditorTabBar(state.tab, state::isTabEnabled, actions.onTab) },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -272,7 +281,8 @@ internal fun EditorContent(
                         val selected = state.selectedLayer
                         StickerCanvas(
                             content = CanvasContent(
-                                source = source,
+                                // While the clip plays, its frames replace the first frame.
+                                source = state.playbackFrame ?: source,
                                 mask = mask,
                                 maskRevision = state.maskRevision,
                                 layers = state.layers,
@@ -280,7 +290,7 @@ internal fun EditorContent(
                                 liveImageId = state.liveImageId,
                                 selectedLayer = selected,
                                 selectedBounds = selected?.let(layerBounds),
-                                effectPreview = state.effectPreview?.takeIf { state.effect != null },
+                                effectPreview = state.effectPreview?.takeIf { state.effect != null && state.playbackFrame == null },
                                 painter = painter,
                             ),
                             background = state.preview,
@@ -321,7 +331,7 @@ internal fun EditorContent(
                             EditorTab.Text -> TextPanel(state, actions)
                             EditorTab.Image -> ImagePanel(state, actions)
                             EditorTab.Effect -> EffectPanel(state, actions)
-                            EditorTab.Animation -> Unit
+                            EditorTab.Animation -> AnimationPanel(state, actions)
                         }
                     }
                 }
@@ -355,16 +365,21 @@ private fun EditorTab.icon(): ImageVector = when (this) {
     EditorTab.Animation -> Icons.Outlined.Movie
 }
 
-/** The 5 editor tabs; Animasi arrives in Fase 4. */
+/** The 5 editor tabs; Mask is off for animated stickers, Animasi for static ones. */
 @Composable
-private fun EditorTabBar(selected: EditorTab, onSelect: (EditorTab) -> Unit) {
+private fun EditorTabBar(selected: EditorTab, isEnabled: (EditorTab) -> Boolean, onSelect: (EditorTab) -> Unit) {
     Column(Modifier.background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Row(Modifier.fillMaxWidth()) {
             EditorTab.entries.forEach { tab ->
                 val label = stringResource(tab.label())
-                val description = if (tab.available) label else stringResource(R.string.editor_tab_soon, label)
-                val color = if (tab.available) {
+                val available = isEnabled(tab)
+                val description = if (available) {
+                    label
+                } else {
+                    stringResource(if (tab == EditorTab.Mask) R.string.editor_tab_mask_animated else R.string.editor_tab_animation_static, label)
+                }
+                val color = if (available) {
                     MaterialTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -375,7 +390,7 @@ private fun EditorTabBar(selected: EditorTab, onSelect: (EditorTab) -> Unit) {
                         .heightIn(min = 56.dp)
                         .selectable(
                             selected = tab == selected,
-                            enabled = tab.available,
+                            enabled = available,
                             role = Role.Tab,
                             onClick = { onSelect(tab) },
                         )

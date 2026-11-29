@@ -14,7 +14,8 @@
     <string name="editor_tab_image">Gambar</string>
     <string name="editor_tab_effect">Efek</string>
     <string name="editor_tab_animation">Animasi</string>
-    <string name="editor_tab_soon">%1$s, segera hadir</string>
+    <string name="editor_tab_mask_animated">%1$s, tidak tersedia: stiker animasi memakai latar asli</string>
+    <string name="editor_tab_animation_static">%1$s, hanya untuk stiker dari GIF atau video</string>
 
     <string name="editor_auto_remove">Hapus otomatis</string>
     <string name="editor_auto_hint">Background dihapus langsung di HP, foto tidak dikirim ke mana pun.</string>
@@ -141,4 +142,19 @@
     <string name="editor_error_font_download">Font gagal diunduh. Periksa koneksi internet, lalu coba lagi.</string>
     <string name="editor_error_font_invalid">File ini bukan font .ttf atau .otf yang valid.</string>
     <string name="editor_error_font_import">Font gagal diimpor.</string>
+    <string name="editor_anim_trim">Potong</string>
+    <string name="editor_anim_trim_description">Potongan dari %1$.1f sampai %2$.1f detik</string>
+    <string name="editor_anim_range">%1$.1f – %2$.1f dtk</string>
+    <string name="editor_anim_length">Durasi %1$.1f dtk</string>
+    <string name="editor_anim_fps">Frame per detik</string>
+    <string name="editor_anim_fps_value">%1$d fps</string>
+    <string name="editor_anim_estimating">Menghitung perkiraan ukuran…</string>
+    <string name="editor_anim_estimate">Perkiraan ukuran ≈ %1$d KB (maks. %2$d KB)</string>
+    <string name="editor_anim_over_limit">Melebihi batas WhatsApp. Saat disimpan, kualitas diturunkan dulu, lalu fps, lalu durasi dipendekkan.</string>
+    <string name="editor_anim_play">Putar pratinjau</string>
+    <string name="editor_anim_stop">Hentikan pratinjau</string>
+    <string name="editor_anim_background_hint">Stiker animasi memakai latar asli. Pratinjau memutar frame tanpa efek.</string>
+    <string name="editor_smart_edge">Smart edge</string>
+    <string name="editor_smart_edge_hint">Kuas hanya mengubah warna yang mirip dengan titik awal sapuan, jadi tepi subjek tetap rapi.</string>
+    <string name="editor_smart_tolerance">Toleransi warna</string>
 </resources>

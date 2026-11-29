@@ -10,8 +10,8 @@ android {
     defaultConfig {
         // Final package (see CLAUDE.md): the WhatsApp sticker provider authority is derived from it.
         applicationId = "com.ikanasinn.stikerin"
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
 
     buildTypes {

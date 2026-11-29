@@ -28,11 +28,58 @@ sealed interface StickerSource {
     @SerialName("image")
     data class Image(val path: String) : StickerSource
 
+    /** A GIF or video, rendered frame by frame into an animated sticker. */
+    sealed interface Animated : StickerSource {
+        val path: String
+        val trimStartMs: Long
+        val trimEndMs: Long
+
+        /** Frames per second sampled from the source (one of [FPS_CHOICES]). */
+        val fps: Int
+
+        /** Where the square sticker sits in the source frame. */
+        val crop: CropState
+
+        val trimDurationMs: Long get() = trimEndMs - trimStartMs
+
+        fun withTiming(trimStartMs: Long, trimEndMs: Long, fps: Int): Animated
+
+        companion object {
+            val FPS_CHOICES: List<Int> = listOf(10, 15, 20)
+            const val DEFAULT_FPS = 15
+
+            /** WhatsApp's limit for animated stickers. */
+            const val MAX_DURATION_MS = 10_000L
+
+            /** Default length of a new clip: longer ones rarely fit in 500 KB. */
+            const val DEFAULT_DURATION_MS = 4_000L
+            const val MIN_DURATION_MS = 200L
+        }
+    }
+
     @Serializable
     @SerialName("gif")
-    data class Gif(val path: String, val trimStartMs: Long, val trimEndMs: Long) : StickerSource
+    data class Gif(
+        override val path: String,
+        override val trimStartMs: Long,
+        override val trimEndMs: Long,
+        override val fps: Int = Animated.DEFAULT_FPS,
+        override val crop: CropState = CropState(),
+    ) : Animated {
+        override fun withTiming(trimStartMs: Long, trimEndMs: Long, fps: Int) =
+            copy(trimStartMs = trimStartMs, trimEndMs = trimEndMs, fps = fps)
+    }
 
     @Serializable
     @SerialName("video")
-    data class Video(val path: String, val trimStartMs: Long, val trimEndMs: Long) : StickerSource
+    data class Video(
+        override val path: String,
+        override val trimStartMs: Long,
+        override val trimEndMs: Long,
+        override val fps: Int = Animated.DEFAULT_FPS,
+        override val crop: CropState = CropState(),
+    ) : Animated {
+        override fun withTiming(trimStartMs: Long, trimEndMs: Long, fps: Int) =
+            copy(trimStartMs = trimStartMs, trimEndMs = trimEndMs, fps = fps)
+    }
 }

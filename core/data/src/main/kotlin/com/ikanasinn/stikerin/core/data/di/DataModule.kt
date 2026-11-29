@@ -11,6 +11,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.FileFrameSourceFactory
+import com.ikanasinn.stikerin.core.data.render.FrameSourceFactory
 import com.ikanasinn.stikerin.core.data.repository.DataStoreUserPreferencesRepository
 import com.ikanasinn.stikerin.core.data.repository.OfflinePackRepository
 import com.ikanasinn.stikerin.core.data.repository.OfflineStickerRepository
@@ -44,6 +46,9 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindStickerRepository(impl: OfflineStickerRepository): StickerRepository
+
+    @Binds
+    abstract fun bindFrameSourceFactory(impl: FileFrameSourceFactory): FrameSourceFactory
 
     @Binds
     @Singleton

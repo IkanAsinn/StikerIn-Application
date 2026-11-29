@@ -44,6 +44,20 @@ class FileStoreTest {
     }
 
     @Test
+    fun deleteSticker_removesTheDirectoryOnlyWhenEmpty() {
+        val store = FileStore(temp.root)
+        // A pack deleted mid-save: the save recreated the directory, then its cleanup runs.
+        store.writeAtomically(store.stickerWebpFile("gone", "s1"), byteArrayOf(1))
+        store.deleteSticker("gone", "s1")
+        assertThat(store.packDir("gone").exists()).isFalse()
+
+        store.writeAtomically(store.stickerWebpFile("kept", "s1"), byteArrayOf(1))
+        store.writeAtomically(store.trayFile("kept"), byteArrayOf(1))
+        store.deleteSticker("kept", "s1")
+        assertThat(store.trayFile("kept").exists()).isTrue()
+    }
+
+    @Test
     fun deleteSticker_removesAllRevisions_butNotOtherStickers() {
         val store = FileStore(temp.root)
         val mine = listOf(

@@ -2,7 +2,9 @@ package com.ikanasinn.stikerin.core.data.repository
 
 import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.AnimatedStickerRenderer
 import com.ikanasinn.stikerin.core.data.render.StickerRenderer
+import com.ikanasinn.stikerin.core.model.StickerSource
 import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
@@ -21,7 +23,8 @@ import javax.inject.Inject
 interface PackRepository {
     fun observePacks(): Flow<List<PackWithStickers>>
     fun observePack(id: String): Flow<PackWithStickers?>
-    suspend fun createPack(name: String, author: String): StickerPack
+    /** [isAnimated] is fixed for the pack's life: WhatsApp packs cannot mix static and animated. */
+    suspend fun createPack(name: String, author: String, isAnimated: Boolean = false): StickerPack
     suspend fun updatePackInfo(id: String, name: String, author: String)
     suspend fun deletePack(id: String)
 
@@ -39,6 +42,7 @@ class OfflinePackRepository @Inject constructor(
     private val fileStore: FileStore,
     private val trayIconMaker: TrayIconMaker,
     private val renderer: StickerRenderer,
+    private val animated: AnimatedStickerRenderer,
     private val transactions: TransactionRunner,
     @IoDispatcher private val io: CoroutineDispatcher,
     private val clock: Clock,
@@ -50,13 +54,13 @@ class OfflinePackRepository @Inject constructor(
     override fun observePack(id: String): Flow<PackWithStickers?> =
         packDao.observe(id).map { it?.toModel() }
 
-    override suspend fun createPack(name: String, author: String): StickerPack = withContext(io) {
+    override suspend fun createPack(name: String, author: String, isAnimated: Boolean): StickerPack = withContext(io) {
         val now = clock.now()
         val entity = PackEntity(
             id = UUID.randomUUID().toString(),
             name = name.trim(),
             author = author.trim(),
-            isAnimated = false,
+            isAnimated = isAnimated,
             trayIconPath = null,
             version = 1,
             createdAt = now,
@@ -81,17 +85,16 @@ class OfflinePackRepository @Inject constructor(
             if (packDao.get(packId) == null) return@withContext false
             val sticker = stickerDao.get(stickerId)?.takeIf { it.packId == packId }
                 ?: return@withContext false
-            val source = StickerBitmaps.loadSource(fileStore, packId, sticker.id) ?: return@withContext false
             // The tray shows the sticker as rendered: mask, layers and effect included.
             val model = sticker.toModel()
-            val image = StickerBitmaps.render(
-                renderer,
-                source,
-                StickerBitmaps.loadMask(model.maskPath),
-                model.layers,
-                StickerBitmaps.loadLayerImages(model.layers),
-                model.effect,
-            )
+            val images = StickerBitmaps.loadLayerImages(model.layers)
+            val image = when (val src = model.source) {
+                is StickerSource.Animated ->
+                    runCatching { animated.renderFirstFrame(src, model.layers, images, model.effect) }.getOrNull()
+                is StickerSource.Image -> StickerBitmaps.loadSource(fileStore, packId, sticker.id)?.let { source ->
+                    StickerBitmaps.render(renderer, source, StickerBitmaps.loadMask(model.maskPath), model.layers, images, model.effect)
+                }
+            } ?: return@withContext false
             val png = trayIconMaker.encode(image) ?: return@withContext false
             // A new file name, so the current tray stays valid until the row points elsewhere.
             val tray = fileStore.trayFile(packId, fileStore.newRevision())

@@ -1,5 +1,7 @@
 package com.ikanasinn.stikerin.feature.picker
 
+import com.ikanasinn.stikerin.core.model.CropState
+import com.ikanasinn.stikerin.core.model.CropMath
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -13,18 +15,22 @@ import com.ikanasinn.stikerin.core.data.repository.StickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 data class PackChoice(val id: String, val name: String, val stickerCount: Int)
@@ -38,8 +44,13 @@ sealed interface NewStickerError {
     data object SaveFailed : NewStickerError
 }
 
+/** A picked GIF or video, already copied into the app's cache. */
+data class AnimatedPick(val file: File, val isGif: Boolean, val durationMs: Long)
+
 data class NewStickerUiState(
+    /** The photo, or the first frame of [animated]. */
     val image: Bitmap? = null,
+    val animated: AnimatedPick? = null,
     val loading: Boolean = false,
     val crop: CropState = CropState(),
     val emojis: List<String> = emptyList(),
@@ -48,7 +59,8 @@ data class NewStickerUiState(
     /** null = the user picks a pack when saving. */
     val targetPackId: String? = null,
 ) {
-    val canSave: Boolean get() = image != null && emojis.isNotEmpty() && !saving
+    val canSave: Boolean get() = image != null && emojis.isNotEmpty() && !saving && !loading
+    val isAnimated: Boolean get() = animated != null
 }
 
 sealed interface NewStickerEvent {
@@ -71,15 +83,19 @@ class NewStickerViewModel @Inject constructor(
     )
     val uiState: StateFlow<NewStickerUiState> = _uiState
 
+    private var loadJob: Job? = null
+
     private val events = Channel<NewStickerEvent>(Channel.BUFFERED)
     val eventFlow: Flow<NewStickerEvent> = events.receiveAsFlow()
 
-    /** Static packs that still have room, for the "save to pack" chooser. */
-    val packChoices: StateFlow<List<PackChoice>> = packRepository.observePacks()
-        .map { packs ->
-            packs.filter { !it.pack.isAnimated && it.stickers.size < MAX_STICKERS }
-                .map { PackChoice(it.pack.id, it.pack.name, it.stickers.size) }
-        }
+    /** Packs of the picked kind (static or animated) that still have room, for the chooser. */
+    val packChoices: StateFlow<List<PackChoice>> = combine(
+        packRepository.observePacks(),
+        _uiState.map { it.isAnimated }.distinctUntilChanged(),
+    ) { packs, animated ->
+        packs.filter { it.pack.isAnimated == animated && it.stickers.size < MAX_STICKERS }
+            .map { PackChoice(it.pack.id, it.pack.name, it.stickers.size) }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val defaultAuthor: StateFlow<String> = preferences.authorName
@@ -94,22 +110,51 @@ class NewStickerViewModel @Inject constructor(
     }
 
     fun onImagePicked(uri: Uri) {
+        // The current pick's file may be in use by a save; the button is disabled meanwhile.
+        if (_uiState.value.saving) return
         savedStateHandle[SOURCE_URI_KEY] = uri.toString()
         load(uri)
     }
 
     private fun load(uri: Uri) {
+        // Only the latest pick counts; an older one still copying is dropped.
+        loadJob?.cancel()
         _uiState.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
-            val bitmap = runCatching { withContext(io) { imageSource.decode(uri) } }.getOrNull()
+        loadJob = viewModelScope.launch {
+            var opened: PickedMedia? = null
+            val media = try {
+                withContext(io) { imageSource.open(uri).also { opened = it } }
+            } catch (e: CancellationException) {
+                // Superseded or closed: the copy it made is not needed.
+                opened?.let { imageSource.release(it) }
+                throw e
+            } catch (e: Exception) {
+                null
+            } catch (e: OutOfMemoryError) {
+                null
+            }
+            val previous = _uiState.value.animated
             _uiState.update {
-                if (bitmap == null) {
-                    it.copy(loading = false, error = NewStickerError.Decode)
-                } else {
-                    it.copy(loading = false, image = bitmap, crop = CropMath.fill())
+                when (media) {
+                    // Nothing of the previous pick stays: Save must not use it by mistake.
+                    null -> it.copy(loading = false, image = null, animated = null, error = NewStickerError.Decode)
+                    is PickedMedia.Still -> it.copy(loading = false, image = media.bitmap, animated = null, crop = CropMath.fill())
+                    is PickedMedia.Animated -> it.copy(
+                        loading = false,
+                        image = media.firstFrame,
+                        animated = AnimatedPick(media.file, media.isGif, media.durationMs),
+                        crop = CropMath.fill(),
+                    )
                 }
             }
+            previous?.let { imageSource.release(it.file) }
         }
+    }
+
+    override fun onCleared() {
+        // The copy is only needed until it is saved into a pack.
+        loadJob?.cancel()
+        _uiState.value.animated?.let { imageSource.release(it.file) }
     }
 
     fun onGesture(centroidX: Float, centroidY: Float, panX: Float, panY: Float, zoomChange: Float) {
@@ -145,7 +190,7 @@ class NewStickerViewModel @Inject constructor(
 
     /** Creates a pack and saves into it. If saving then fails, a retry reuses the new pack. */
     fun createPackAndSave(name: String, author: String) = startSave {
-        val pack = packRepository.createPack(name, author)
+        val pack = packRepository.createPack(name, author, isAnimated = _uiState.value.isAnimated)
         _uiState.update { it.copy(targetPackId = pack.id) }
         if (preferences.authorName.first().isNullOrBlank()) preferences.setAuthorName(author)
         pack.id
@@ -161,8 +206,14 @@ class NewStickerViewModel @Inject constructor(
             var stickerId: String? = null
             val error = try {
                 packId = resolvePackId()
-                val rendered = withContext(io) { imageSource.render(image, state.crop) }
-                when (val result = stickerRepository.addStaticSticker(packId, rendered, state.emojis)) {
+                val animated = state.animated
+                val result = if (animated != null) {
+                    stickerRepository.addAnimatedSticker(packId, animated.file, animated.isGif, state.crop, state.emojis)
+                } else {
+                    val rendered = withContext(io) { imageSource.render(image, state.crop) }
+                    stickerRepository.addStaticSticker(packId, rendered, state.emojis)
+                }
+                when (result) {
                     is AddStickerResult.Success -> {
                         stickerId = result.sticker.id
                         null
@@ -171,6 +222,7 @@ class NewStickerViewModel @Inject constructor(
                     AddStickerResult.PackNotFound -> NewStickerError.PackMissing
                     AddStickerResult.WrongPackType -> NewStickerError.WrongPackType
                     is AddStickerResult.TooLarge -> NewStickerError.TooLarge(result.smallestSize, result.limitBytes)
+                    AddStickerResult.UnreadableSource -> NewStickerError.Decode
                 }
             } catch (e: CancellationException) {
                 throw e

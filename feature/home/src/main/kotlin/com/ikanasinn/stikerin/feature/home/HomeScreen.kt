@@ -89,9 +89,10 @@ internal fun HomeContent(
     onOpenPack: (String) -> Unit,
     onNewSticker: () -> Unit,
     onOpenSettings: () -> Unit,
-    onCreatePack: (String, String) -> Unit,
+    onCreatePack: (name: String, author: String, animated: Boolean) -> Unit,
 ) {
     var showCreate by rememberSaveable { mutableStateOf(false) }
+    var createAnimated by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
@@ -163,9 +164,11 @@ internal fun HomeContent(
             initialAuthor = state.defaultAuthor,
             onConfirm = { name, author ->
                 showCreate = false
-                onCreatePack(name, author)
+                onCreatePack(name, author, createAnimated)
             },
             onDismiss = { showCreate = false },
+            animated = createAnimated,
+            onAnimatedChange = { createAnimated = it },
         )
     }
 }

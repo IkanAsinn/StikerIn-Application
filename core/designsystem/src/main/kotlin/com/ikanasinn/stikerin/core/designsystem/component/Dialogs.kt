@@ -3,10 +3,14 @@ package com.ikanasinn.stikerin.core.designsystem.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,7 +25,10 @@ import com.ikanasinn.stikerin.core.designsystem.R
 
 const val MAX_PACK_TEXT_LENGTH = 128
 
-/** Name + author form used to create or rename a pack. */
+/**
+ * Name + author form used to create or rename a pack. With a non-null [animated], it also
+ * offers the pack type (static or animated), which cannot change later.
+ */
 @Composable
 fun PackInfoDialog(
     title: String,
@@ -30,6 +37,8 @@ fun PackInfoDialog(
     initialAuthor: String,
     onConfirm: (name: String, author: String) -> Unit,
     onDismiss: () -> Unit,
+    animated: Boolean? = null,
+    onAnimatedChange: (Boolean) -> Unit = {},
 ) {
     var name by rememberSaveable { mutableStateOf(initialName) }
     var author by rememberSaveable { mutableStateOf(initialAuthor) }
@@ -44,6 +53,7 @@ fun PackInfoDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 StikerinTextField(name, { name = it }, stringResource(R.string.ds_pack_name_label), nameError)
                 StikerinTextField(author, { author = it }, stringResource(R.string.ds_pack_author_label), authorError)
+                if (animated != null) PackTypeChoice(animated, onAnimatedChange)
             }
         },
         confirmButton = {
@@ -58,6 +68,35 @@ fun PackInfoDialog(
             }
         },
     )
+}
+
+@Composable
+private fun PackTypeChoice(animated: Boolean, onChange: (Boolean) -> Unit) {
+    val options = listOf(false to stringResource(R.string.ds_pack_type_static), true to stringResource(R.string.ds_pack_type_animated))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (value, label) ->
+                SegmentedButton(
+                    selected = value == animated,
+                    onClick = { onChange(value) },
+                    shape = SegmentedButtonDefaults.itemShape(index, options.size, MaterialTheme.shapes.small),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
+                        activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                        activeBorderColor = MaterialTheme.colorScheme.primary,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outline,
+                    ),
+                    icon = {},
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(label) }
+            }
+        }
+        Text(
+            stringResource(R.string.ds_pack_type_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

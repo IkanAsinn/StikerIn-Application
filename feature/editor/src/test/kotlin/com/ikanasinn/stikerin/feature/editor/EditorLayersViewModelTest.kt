@@ -60,6 +60,7 @@ class EditorLayersViewModelTest {
         fonts,
         StickerRenderer(TypefaceResolver { Typeface.DEFAULT }),
         images,
+        FakeAnimationPreviewer(),
         main.dispatcher,
     )
 

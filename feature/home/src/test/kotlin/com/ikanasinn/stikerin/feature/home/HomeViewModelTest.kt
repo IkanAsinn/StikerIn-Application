@@ -64,9 +64,9 @@ class HomeViewModelTest {
         val vm = HomeViewModel(packs, emptyPrefs, whatsApp, main.dispatcher)
         turbineScope {
             val events = vm.eventFlow.testIn(backgroundScope)
-            vm.createPack("Baru", "Tim")
+            vm.createPack("Baru", "Tim", animated = true)
             val event = events.awaitItem() as HomeEvent.OpenPack
-            assertThat(packs.packs.value.map { it.pack.id }).contains(event.packId)
+            assertThat(packs.packs.value.single { it.pack.id == event.packId }.pack.isAnimated).isTrue()
             assertThat(emptyPrefs.authorName.first()).isEqualTo("Tim")
             events.cancelAndIgnoreRemainingEvents()
         }

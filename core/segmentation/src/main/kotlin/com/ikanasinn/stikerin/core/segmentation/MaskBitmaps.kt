@@ -23,11 +23,16 @@ object MaskBitmaps {
         }
     }
 
-    /** Returns a new ARGB bitmap: [source] with its alpha multiplied by [mask]. */
-    fun applyMask(source: Bitmap, mask: AlphaMask): Bitmap {
+    /**
+     * Returns a new ARGB bitmap: [source] with its alpha multiplied by [mask]. With
+     * [decontaminate], edge pixels also lose the old background's color
+     * ([MaskOps.decontaminateEdges]); the live editor skips it to stay fast while painting.
+     */
+    fun applyMask(source: Bitmap, mask: AlphaMask, decontaminate: Boolean = false): Bitmap {
         require(source.width == mask.width && source.height == mask.height) { "Mask and source sizes differ" }
         val pixels = IntArray(source.width * source.height)
         source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        if (decontaminate) MaskOps.decontaminateEdges(pixels, mask)
         for (i in pixels.indices) {
             val a = (pixels[i] ushr 24) * (mask.alpha[i].toInt() and 0xFF) / 255
             pixels[i] = (a shl 24) or (pixels[i] and 0xFFFFFF)

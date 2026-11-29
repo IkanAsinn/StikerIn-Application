@@ -82,9 +82,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun createPack(name: String, author: String) {
+    fun createPack(name: String, author: String, animated: Boolean = false) {
         viewModelScope.launch {
-            val pack = packRepository.createPack(name, author)
+            val pack = packRepository.createPack(name, author, animated)
             if (preferences.authorName.first().isNullOrBlank()) preferences.setAuthorName(author)
             events.send(HomeEvent.OpenPack(pack.id))
         }

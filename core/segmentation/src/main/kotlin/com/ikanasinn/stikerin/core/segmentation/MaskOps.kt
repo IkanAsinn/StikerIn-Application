@@ -80,8 +80,53 @@ object MaskOps {
      */
     fun refineEdges(mask: AlphaMask): AlphaMask = feather(erode(mask, EDGE_ERODE_PX), EDGE_FEATHER_PX)
 
+    /**
+     * Removes the color halo along mask edges. A semi-transparent edge pixel still has the
+     * color of the photo there, which is partly the old background (often a light fringe),
+     * so its RGB is replaced with the average of the nearby fully kept pixels, within
+     * [radius] px. Alpha is not touched; pixels with no kept neighbor are left as they are.
+     *
+     * @param argb pixels of the image (same size as [mask]), changed in place.
+     */
+    fun decontaminateEdges(argb: IntArray, mask: AlphaMask, radius: Int = EDGE_COLOR_RADIUS_PX) {
+        require(argb.size == mask.width * mask.height) { "Pixels and mask sizes differ" }
+        val w = mask.width
+        val h = mask.height
+        val alpha = mask.alpha
+        // Only fully kept pixels are read, and only partial ones are written: no copy needed.
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                val a = alpha[i].toInt() and 0xFF
+                if (a == 0 || a >= SOLID_ALPHA) continue
+                var r = 0
+                var g = 0
+                var b = 0
+                var n = 0
+                for (ny in maxOf(0, y - radius)..minOf(h - 1, y + radius)) {
+                    for (nx in maxOf(0, x - radius)..minOf(w - 1, x + radius)) {
+                        val j = ny * w + nx
+                        if ((alpha[j].toInt() and 0xFF) < SOLID_ALPHA) continue
+                        val c = argb[j]
+                        r += (c shr 16) and 0xFF
+                        g += (c shr 8) and 0xFF
+                        b += c and 0xFF
+                        n++
+                    }
+                }
+                if (n > 0) argb[i] = (argb[i] and 0xFF000000.toInt()) or ((r / n) shl 16) or ((g / n) shl 8) or (b / n)
+            }
+        }
+    }
+
     const val EDGE_ERODE_PX = 1
     const val EDGE_FEATHER_PX = 1.5f
+
+    /** How far [decontaminateEdges] looks for subject colors. */
+    const val EDGE_COLOR_RADIUS_PX = 3
+
+    /** Mask values at or above this count as fully kept. */
+    private const val SOLID_ALPHA = 250
 
     private fun gaussianKernel(radius: Float): FloatArray {
         val r = ceil(radius).toInt()
