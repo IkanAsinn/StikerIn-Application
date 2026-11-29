@@ -102,7 +102,8 @@ class MlKitSubjectSegmenter @Inject constructor(
             withContext(Dispatchers.Default) {
                 buffer.rewind()
                 val confidence = FloatArray(size).also { buffer.get(it) }
-                MaskOps.refineAutoMask(MaskOps.fromConfidence(confidence, bitmap.width, bitmap.height))
+                // Raw mask: edges are refined at render time (MaskOps.refineEdges), like brush edits.
+                MaskOps.fromConfidence(confidence, bitmap.width, bitmap.height)
             }
         }
     } catch (e: CancellationException) {

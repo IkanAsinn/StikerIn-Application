@@ -23,6 +23,6 @@ interface SubjectSegmenterGateway {
      */
     suspend fun ensureModel(onProgress: (Float?) -> Unit = {}): Boolean
 
-    /** The refined subject mask for [bitmap] (same size), or null if segmentation failed. */
+    /** The subject mask for [bitmap] (same size, edges not yet refined), or null if segmentation failed. */
     suspend fun segment(bitmap: Bitmap): AlphaMask?
 }

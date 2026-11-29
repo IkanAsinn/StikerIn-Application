@@ -58,8 +58,8 @@ class MaskOpsTest {
     }
 
     @Test
-    fun refineAutoMask_pullsEdgeInsideAndFeathers() {
-        val refined = MaskOps.refineAutoMask(square(20, 5, 15))
+    fun refineEdges_pullsEdgeInsideAndFeathers() {
+        val refined = MaskOps.refineEdges(square(20, 5, 15))
         // The former hard edge pixel is mostly gone (eroded) and soft.
         assertThat(refined[5, 10]).isLessThan(128)
         assertThat(refined[10, 10]).isEqualTo(255)
@@ -74,5 +74,10 @@ class MaskOpsTest {
         assertThat(copy.isFullyOpaque).isFalse()
         assertThat(opaque.isFullyOpaque).isTrue()
         assertThat(copy[0, 0]).isEqualTo(10)
+    }
+
+    @Test
+    fun refineEdges_keepsOpaqueMaskOpaque() {
+        assertThat(MaskOps.refineEdges(AlphaMask.opaque(12, 9)).isFullyOpaque).isTrue()
     }
 }

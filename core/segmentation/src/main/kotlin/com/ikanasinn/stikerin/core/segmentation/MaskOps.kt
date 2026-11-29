@@ -73,13 +73,15 @@ object MaskOps {
     }
 
     /**
-     * The edge treatment CLAUDE.md requires for automatic masks: shrink by 1 px, then feather
-     * by [AUTO_FEATHER_PX], so there is never a white outline around the subject.
+     * The edge treatment CLAUDE.md requires for every mask: shrink by [EDGE_ERODE_PX], then
+     * feather by [EDGE_FEATHER_PX], so there is never a white outline around the subject.
+     * Applied at render time, so the stored mask stays exactly what the user painted.
+     * A fully opaque mask stays fully opaque (image borders are clamped, not eroded).
      */
-    fun refineAutoMask(mask: AlphaMask): AlphaMask = feather(erode(mask, AUTO_ERODE_PX), AUTO_FEATHER_PX)
+    fun refineEdges(mask: AlphaMask): AlphaMask = feather(erode(mask, EDGE_ERODE_PX), EDGE_FEATHER_PX)
 
-    const val AUTO_ERODE_PX = 1
-    const val AUTO_FEATHER_PX = 1.5f
+    const val EDGE_ERODE_PX = 1
+    const val EDGE_FEATHER_PX = 1.5f
 
     private fun gaussianKernel(radius: Float): FloatArray {
         val r = ceil(radius).toInt()

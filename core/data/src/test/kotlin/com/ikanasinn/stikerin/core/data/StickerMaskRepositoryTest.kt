@@ -61,6 +61,9 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val rendered = encoder.lastBitmap!!
         assertThat(Color.alpha(rendered.getPixel(10, 10))).isEqualTo(255)
         assertThat(Color.alpha(rendered.getPixel(500, 10))).isEqualTo(0)
+        // A hard brush edge is shrunk and feathered in the render, so no white fringe remains.
+        assertThat(Color.alpha(rendered.getPixel(255, 10))).isIn(com.google.common.collect.Range.open(0, 255))
+        assertThat(Color.alpha(rendered.getPixel(256, 10))).isLessThan(Color.alpha(rendered.getPixel(255, 10)))
         assertThat(version(sticker.packId)).isEqualTo(before + 1)
 
         // Reloading gives the same mask back (lossless).
