@@ -312,6 +312,8 @@ class EditorViewModel @Inject constructor(
 
     /** Close button / system back: asks before throwing away unsaved changes. */
     fun requestClose() {
+        // A save in progress cannot be discarded (it commits regardless); it closes when done.
+        if (_uiState.value.saving) return
         if (_uiState.value.hasChanges && !_uiState.value.notFound) {
             _uiState.update { it.copy(confirmDiscard = true) }
         } else {
@@ -322,6 +324,7 @@ class EditorViewModel @Inject constructor(
     fun dismissDiscard() = _uiState.update { it.copy(confirmDiscard = false) }
 
     fun discardAndClose() {
+        if (_uiState.value.saving) return
         _uiState.update { it.copy(confirmDiscard = false) }
         viewModelScope.launch { events.send(EditorEvent.Close) }
     }

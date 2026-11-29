@@ -17,6 +17,7 @@ import com.ikanasinn.stikerin.core.testing.testPack
 import com.ikanasinn.stikerin.core.testing.testSticker
 import com.ikanasinn.stikerin.feature.editor.mask.BrushMode
 import com.ikanasinn.stikerin.feature.editor.mask.MaskPoint
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -271,6 +272,25 @@ class EditorViewModelTest {
         vm.eventFlow.test {
             vm.requestClose()
             assertThat(awaitItem()).isEqualTo(EditorEvent.Close)
+        }
+    }
+
+    @Test
+    fun close_whileSaving_isIgnored_thenSavedCloses() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        stickers.updateGate = gate
+        val vm = viewModel(autoRemove = true)
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(vm.uiState.value.saving).isTrue()
+            vm.requestClose()
+            vm.discardAndClose()
+            assertThat(vm.uiState.value.confirmDiscard).isFalse()
+            expectNoEvents()
+
+            gate.complete(Unit)
+            assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
+            expectNoEvents()
         }
     }
 

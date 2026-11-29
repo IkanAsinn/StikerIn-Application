@@ -18,6 +18,7 @@ import com.ikanasinn.stikerin.core.whatsapp.AddToWhatsAppAction
 import com.ikanasinn.stikerin.core.whatsapp.PackChecker
 import com.ikanasinn.stikerin.core.whatsapp.PackIssue
 import com.ikanasinn.stikerin.core.whatsapp.WhatsAppGateway
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -108,6 +109,9 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
     var updateResult: UpdateStickerResult? = null
     var updateError: Throwable? = null
 
+    /** When set, [updateMask] suspends until it completes, to observe an in-progress save. */
+    var updateGate: CompletableDeferred<Unit>? = null
+
     override suspend fun getEditable(stickerId: String): EditableSticker? {
         val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId } ?: return null
         val source = sources[stickerId] ?: return null
@@ -116,6 +120,7 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
 
     override suspend fun updateMask(stickerId: String, mask: AlphaMask?, keepBackground: Boolean): UpdateStickerResult {
         maskUpdates += Triple(stickerId, mask?.copy(), keepBackground)
+        updateGate?.await()
         updateError?.let { throw it }
         updateResult?.let { return it }
         if (mask == null) masks.remove(stickerId) else masks[stickerId] = mask.copy()

@@ -45,7 +45,9 @@ fun StikerinNavHost() {
                 }
             },
         )
-        editorScreen(onDone = { navController.popBackStack() })
+        // Pops only the editor: a second Close/Saved event (double tap, exit animation) is a no-op
+        // instead of also popping the pack screen.
+        editorScreen(onDone = { navController.popBackStack<EditorRoute>(inclusive = true) })
         settingsScreen(onBack = { navController.popBackStack() })
     }
 }
