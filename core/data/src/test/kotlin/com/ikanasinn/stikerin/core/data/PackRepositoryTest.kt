@@ -67,8 +67,10 @@ class PackRepositoryTest : RepositoryTestBase() {
 
         val after = packs.observePack(pack.id).first()!!.pack
         assertThat(trayMaker.calls).isEqualTo(trayCalls + 1)
-        assertThat(after.trayIconPath).isEqualTo(fileStore.trayFile(pack.id).path)
+        // The tray is written under a new name, and the previous file is removed after the commit.
+        assertThat(after.trayIconPath).isNotEqualTo(before.trayIconPath)
         assertThat(File(after.trayIconPath!!).length()).isEqualTo(500)
+        assertThat(File(before.trayIconPath!!).exists()).isFalse()
         assertThat(after.version).isEqualTo(before.version + 1)
     }
 

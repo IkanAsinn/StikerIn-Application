@@ -2,6 +2,7 @@ package com.ikanasinn.stikerin.core.data.repository
 
 import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
 import com.ikanasinn.stikerin.core.database.entity.PackEntity
@@ -9,6 +10,7 @@ import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.model.StickerPack
 import com.ikanasinn.stikerin.core.webp.TrayIconMaker
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -35,6 +37,7 @@ class OfflinePackRepository @Inject constructor(
     private val stickerDao: StickerDao,
     private val fileStore: FileStore,
     private val trayIconMaker: TrayIconMaker,
+    private val transactions: TransactionRunner,
     @IoDispatcher private val io: CoroutineDispatcher,
     private val clock: Clock,
 ) : PackRepository {
@@ -80,10 +83,24 @@ class OfflinePackRepository @Inject constructor(
             // The tray shows the sticker as rendered: background removed when it has a mask.
             val image = StickerBitmaps.composite(source, StickerBitmaps.loadMask(sticker.maskPath))
             val png = trayIconMaker.encode(image) ?: return@withContext false
-            val tray = fileStore.trayFile(packId)
-            fileStore.writeAtomically(tray, png)
-            // Partial update: the decode/encode above is slow, so never write back a stale row.
-            packDao.setTrayIcon(packId, tray.path, sticker.id, clock.now()) > 0
+            // A new file name, so the current tray stays valid until the row points elsewhere.
+            val tray = fileStore.trayFile(packId, fileStore.newRevision())
+            var updated = false
+            var oldTray: String? = null
+            try {
+                withContext(NonCancellable) {
+                    fileStore.writeAtomically(tray, png)
+                    transactions.run {
+                        oldTray = packDao.get(packId)?.trayIconPath
+                        // Partial update: the decode/encode above is slow, so never write back a stale row.
+                        updated = packDao.setTrayIcon(packId, tray.path, sticker.id, clock.now()) > 0
+                    }
+                }
+            } finally {
+                // Only after the commit is the previous tray unreferenced.
+                if (updated) fileStore.deleteInPack(packId, oldTray) else tray.delete()
+            }
+            updated
         }
 
     override fun getPacksBlocking(): List<PackWithStickers> =

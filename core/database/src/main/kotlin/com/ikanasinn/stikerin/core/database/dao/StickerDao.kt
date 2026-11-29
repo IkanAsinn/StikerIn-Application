@@ -29,8 +29,12 @@ interface StickerDao {
     @Query("UPDATE stickers SET emojis_json = :emojisJson WHERE id = :id")
     suspend fun updateEmojis(id: String, emojisJson: String)
 
-    @Query("UPDATE stickers SET mask_path = :maskPath, keep_background = :keepBackground WHERE id = :id")
-    suspend fun updateMask(id: String, maskPath: String?, keepBackground: Boolean)
+    /** Returns the number of rows changed: 0 when the sticker was deleted meanwhile. */
+    @Query(
+        "UPDATE stickers SET mask_path = :maskPath, keep_background = :keepBackground, " +
+            "rendered_path = :renderedPath WHERE id = :id",
+    )
+    suspend fun updateRender(id: String, maskPath: String?, keepBackground: Boolean, renderedPath: String): Int
 
     @Query("UPDATE stickers SET sort_order = :order WHERE id = :id")
     suspend fun updateOrder(id: String, order: Int)

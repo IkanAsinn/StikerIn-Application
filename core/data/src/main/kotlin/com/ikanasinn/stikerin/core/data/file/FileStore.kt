@@ -1,13 +1,18 @@
 package com.ikanasinn.stikerin.core.data.file
 
 import java.io.File
+import java.util.UUID
 
 /**
  * Owns the on-disk layout: `filesDir/packs/<packId>/`.
  * - `src_<stickerId>.png`: editable source (cropped 512x512, lossless)
- * - `mask_<stickerId>.png`: background-removal mask (alpha channel), absent = keep background
- * - `<stickerId>.webp`: last render, served to WhatsApp
- * - `tray.png`: 96x96 tray icon
+ * - `mask_<stickerId>[_<rev>].png`: background-removal mask (alpha channel), absent = keep background
+ * - `<stickerId>[_<rev>].webp`: last render, served to WhatsApp
+ * - `tray[_<rev>].png`: 96x96 tray icon
+ *
+ * Files that are replaced after creation get a new revision suffix instead of being
+ * overwritten: the new file is written, the DB is pointed at it, and only then is the old
+ * file deleted. A failed commit therefore never leaves the DB pointing at mismatched files.
  */
 class FileStore(private val rootDir: File) {
     fun packDir(packId: String): File = File(rootDir, packId.requireSafe())
@@ -15,13 +20,24 @@ class FileStore(private val rootDir: File) {
     fun stickerSourceFile(packId: String, stickerId: String): File =
         File(packDir(packId), "src_${stickerId.requireSafe()}.png")
 
-    fun stickerMaskFile(packId: String, stickerId: String): File =
-        File(packDir(packId), "mask_${stickerId.requireSafe()}.png")
+    fun stickerMaskFile(packId: String, stickerId: String, revision: String? = null): File =
+        File(packDir(packId), "mask_${stickerId.requireSafe()}${revision.suffix()}.png")
 
-    fun stickerWebpFile(packId: String, stickerId: String): File =
-        File(packDir(packId), "${stickerId.requireSafe()}.webp")
+    fun stickerWebpFile(packId: String, stickerId: String, revision: String? = null): File =
+        File(packDir(packId), "${stickerId.requireSafe()}${revision.suffix()}.webp")
 
-    fun trayFile(packId: String): File = File(packDir(packId), TRAY_FILE_NAME)
+    fun trayFile(packId: String, revision: String? = null): File =
+        File(packDir(packId), "tray${revision.suffix()}.png")
+
+    /** A fresh suffix for a replacement file. */
+    fun newRevision(): String = UUID.randomUUID().toString().replace("-", "").take(12)
+
+    /** Deletes [path] if it is a file inside [packId]'s directory; null or foreign paths are ignored. */
+    fun deleteInPack(packId: String, path: String?) {
+        if (path == null) return
+        val file = File(path)
+        if (file.parentFile?.canonicalFile == packDir(packId).canonicalFile) file.delete()
+    }
 
     /** Writes via a temp file + rename so a reader never sees a half-written file. */
     fun writeAtomically(target: File, bytes: ByteArray) {
@@ -40,9 +56,16 @@ class FileStore(private val rootDir: File) {
 
     fun deleteSticker(packId: String, stickerId: String) {
         stickerSourceFile(packId, stickerId).delete()
-        stickerMaskFile(packId, stickerId).delete()
-        stickerWebpFile(packId, stickerId).delete()
+        val id = stickerId.requireSafe()
+        packDir(packId).listFiles()?.forEach { file ->
+            val name = file.name
+            val isMask = name == "mask_$id.png" || (name.startsWith("mask_${id}_") && name.endsWith(".png"))
+            val isWebp = name == "$id.webp" || (name.startsWith("${id}_") && name.endsWith(".webp"))
+            if (isMask || isWebp) file.delete()
+        }
     }
+
+    private fun String?.suffix(): String = if (this == null) "" else "_${requireSafe()}"
 
     private fun String.requireSafe(): String {
         require(isNotEmpty() && all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
@@ -53,5 +76,9 @@ class FileStore(private val rootDir: File) {
 
     companion object {
         const val TRAY_FILE_NAME = "tray.png"
+
+        /** True for `tray.png` and its revisions. */
+        fun isTrayFileName(name: String): Boolean =
+            name == TRAY_FILE_NAME || (name.startsWith("tray_") && name.endsWith(".png"))
     }
 }

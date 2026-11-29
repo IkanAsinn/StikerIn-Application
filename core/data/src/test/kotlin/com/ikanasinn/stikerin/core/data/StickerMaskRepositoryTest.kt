@@ -3,7 +3,10 @@ package com.ikanasinn.stikerin.core.data
 import android.graphics.Color
 import com.google.common.truth.Truth.assertThat
 import com.ikanasinn.stikerin.core.data.repository.AddStickerResult
+import com.ikanasinn.stikerin.core.data.repository.OfflineStickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
+import com.ikanasinn.stikerin.core.database.RoomTransactionRunner
+import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.model.Sticker
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
 import com.ikanasinn.stikerin.core.webp.FitResult
@@ -14,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -118,6 +122,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         stickers.updateMask(second.id, leftHalfMask(), false)
 
         assertThat(trayMaker.calls).isEqualTo(trayCalls)
+        assertThat(File(first.renderedPath!!).parentFile!!.list()!!.count { it.startsWith("tray") }).isEqualTo(1)
     }
 
     @Test
@@ -145,5 +150,70 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         stickers.deleteSticker(sticker.id)
 
         assertThat(File(masked.maskPath!!).exists()).isFalse()
+    }
+
+    @Test
+    fun updateMask_writesNewFiles_andDeletesReplacedOnesAfterCommit() = runTest(dispatcher) {
+        val sticker = newSticker()
+        val trayBefore = packs.observePack(sticker.packId).first()!!.pack.trayIconPath!!
+        val first = (stickers.updateMask(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
+        val second = (stickers.updateMask(sticker.id, AlphaMask(512, 512), false) as UpdateStickerResult.Success).sticker
+
+        assertThat(second.renderedPath).isNotEqualTo(first.renderedPath)
+        assertThat(second.maskPath).isNotEqualTo(first.maskPath)
+        assertThat(File(second.renderedPath!!).isFile).isTrue()
+        assertThat(File(second.maskPath!!).isFile).isTrue()
+        listOf(sticker.renderedPath, first.renderedPath, first.maskPath, trayBefore).forEach {
+            assertThat(File(it!!).exists()).isFalse()
+        }
+        val pack = packs.observePack(sticker.packId).first()!!
+        assertThat(File(pack.pack.trayIconPath!!).isFile).isTrue()
+        assertThat(pack.stickers.single().renderedPath).isEqualTo(second.renderedPath)
+    }
+
+    @Test
+    fun updateMask_failedCommit_keepsOldFilesAndRow() = runTest(dispatcher) {
+        val sticker = newSticker()
+        val failing = OfflineStickerRepository(
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker,
+            object : TransactionRunner {
+                override suspend fun <T> run(block: suspend () -> T): T = throw IOException("disk full")
+            },
+            dispatcher, clock,
+        )
+        val before = version(sticker.packId)
+        val filesBefore = File(sticker.renderedPath!!).parentFile!!.list()!!.toSet()
+
+        val error = runCatching { failing.updateMask(sticker.id, leftHalfMask(), false) }.exceptionOrNull()
+        assertThat(error).isInstanceOf(IOException::class.java)
+
+        val stored = packs.observePack(sticker.packId).first()!!
+        assertThat(stored.stickers.single()).isEqualTo(sticker)
+        assertThat(stored.pack.version).isEqualTo(before)
+        // No new files are left behind, and the served ones are untouched.
+        assertThat(File(sticker.renderedPath!!).parentFile!!.list()!!.toSet()).isEqualTo(filesBefore)
+    }
+
+    @Test
+    fun updateMask_stickerDeletedBeforeCommit_isNotFound_andLeavesNoFiles() = runTest(dispatcher) {
+        val sticker = newSticker()
+        val dir = File(sticker.renderedPath!!).parentFile!!
+        val racing = OfflineStickerRepository(
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker,
+            object : TransactionRunner {
+                val real = RoomTransactionRunner(db)
+                override suspend fun <T> run(block: suspend () -> T): T {
+                    // The sticker disappears while encoding, right before the commit.
+                    db.stickerDao().delete(sticker.id)
+                    return real.run(block)
+                }
+            },
+            dispatcher, clock,
+        )
+
+        val result = racing.updateMask(sticker.id, leftHalfMask(), false)
+
+        assertThat(result).isEqualTo(UpdateStickerResult.NotFound)
+        assertThat(dir.list()!!.filter { it.startsWith("mask_") || it.contains("_") && it.endsWith(".webp") }).isEmpty()
     }
 }

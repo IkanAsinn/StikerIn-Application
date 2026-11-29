@@ -26,6 +26,7 @@ class StickerContentProviderTest {
     private lateinit var provider: StickerContentProvider
     private lateinit var authority: String
     private lateinit var webp: File
+    private lateinit var repo: FakePackRepository
 
     @Before
     fun setUp() {
@@ -38,7 +39,7 @@ class StickerContentProviderTest {
             testSticker("s0", emojis = listOf("😀", "😂")).copy(renderedPath = webp.path),
             testSticker("s1").copy(renderedPath = File(dir, "s1.webp").path),
         )
-        val repo = FakePackRepository(
+        repo = FakePackRepository(
             listOf(PackWithStickers(testPack("p1", version = 7).copy(trayIconPath = tray.path), stickers)),
         )
         provider = Robolectric.buildContentProvider(StickerContentProvider::class.java).get()
@@ -94,5 +95,19 @@ class StickerContentProviderTest {
         assertThat(provider.getType(uri(C.STICKERS_ASSET, "p1", "tray.png"))).isEqualTo("image/png")
         assertThat(provider.getType(uri(C.METADATA))).isEqualTo("vnd.android.cursor.dir/vnd.$authority.metadata")
         assertThat(provider.getType(uri(C.METADATA, "p1"))).isEqualTo("vnd.android.cursor.item/vnd.$authority.metadata")
+    }
+
+    @Test
+    fun revisionedTray_isListedAndServedUnderItsOwnName() {
+        val tray = File(File(webp.parentFile, "tray_abc123.png").path).apply { writeBytes(ByteArray(10)) }
+        repo.edit("p1") { it.copy(pack = it.pack.copy(trayIconPath = tray.path)) }
+
+        provider.query(uri(C.METADATA, "p1"), null, null, null, null).use { c ->
+            c.moveToFirst()
+            assertThat(c.getString(c.getColumnIndexOrThrow(C.STICKER_PACK_ICON_IN_QUERY))).isEqualTo("tray_abc123.png")
+        }
+        assertThat(provider.openAssetFile(uri(C.STICKERS_ASSET, "p1", "tray_abc123.png"), "r")).isNotNull()
+        // The old name no longer belongs to the pack.
+        assertThat(provider.openAssetFile(uri(C.STICKERS_ASSET, "p1", "tray.png"), "r")).isNull()
     }
 }

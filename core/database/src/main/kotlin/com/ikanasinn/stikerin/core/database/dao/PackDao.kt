@@ -53,6 +53,10 @@ interface PackDao {
     )
     suspend fun setTrayIcon(id: String, path: String, stickerId: String?, now: Long): Int
 
+    /** Repoints the tray file only while [stickerId] is still the tray source. No version bump. */
+    @Query("UPDATE packs SET tray_icon_path = :path WHERE id = :id AND tray_sticker_id = :stickerId")
+    suspend fun updateTrayPath(id: String, path: String, stickerId: String): Int
+
     /** Sets the tray icon only if the pack has none; returns the number of rows changed. */
     @Query(
         "UPDATE packs SET tray_icon_path = :path, tray_sticker_id = :stickerId " +

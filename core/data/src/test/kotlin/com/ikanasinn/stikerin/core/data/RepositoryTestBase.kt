@@ -68,7 +68,9 @@ abstract class RepositoryTestBase {
             .allowMainThreadQueries()
             .build()
         fileStore = FileStore(tempFolder.newFolder("packs"))
-        packs = OfflinePackRepository(db.packDao(), db.stickerDao(), fileStore, trayMaker, dispatcher, clock)
+        packs = OfflinePackRepository(
+            db.packDao(), db.stickerDao(), fileStore, trayMaker, RoomTransactionRunner(db), dispatcher, clock,
+        )
         stickers = OfflineStickerRepository(
             db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, RoomTransactionRunner(db), dispatcher, clock,
         )

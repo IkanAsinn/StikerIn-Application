@@ -84,7 +84,7 @@ class StickerContentProvider : ContentProvider() {
     /** Only files that belong to the pack can be opened. */
     private fun resolveFile(pack: PackWithStickers, fileName: String): File? {
         val tray = pack.pack.trayIconPath?.let(::File)
-        if (tray != null && fileName == FileStore.TRAY_FILE_NAME && tray.name == fileName) {
+        if (tray != null && FileStore.isTrayFileName(fileName) && tray.name == fileName) {
             return tray.takeIf { it.isFile }
         }
         return pack.stickers
@@ -120,11 +120,13 @@ class StickerContentProvider : ContentProvider() {
             ),
         )
         packs.forEach { (pack, _) ->
+            // The tray file name changes when the tray is regenerated (see FileStore).
+            val trayName = pack.trayIconPath?.let { File(it).name } ?: FileStore.TRAY_FILE_NAME
             cursor.newRow()
                 .add(pack.id)
                 .add(pack.name)
                 .add(pack.author)
-                .add(FileStore.TRAY_FILE_NAME)
+                .add(trayName)
                 .add("")
                 .add("")
                 .add("")

@@ -205,22 +205,49 @@ class OfflineStickerRepository @Inject constructor(
         val trayPng = if (packDao.get(packId)?.trayStickerId == stickerId) trayIconMaker.encode(image) else null
         val maskPng = mask?.let(MaskBitmaps::encodePng)
 
-        // Once files start changing, finish the job even if the caller goes away.
-        withContext(NonCancellable) {
-            val maskFile = fileStore.stickerMaskFile(packId, stickerId)
-            if (maskPng != null) fileStore.writeAtomically(maskFile, maskPng)
-            fileStore.writeAtomically(fileStore.stickerWebpFile(packId, stickerId), webp)
-            if (trayPng != null) fileStore.writeAtomically(fileStore.trayFile(packId), trayPng)
-            val maskPath = if (maskPng != null) maskFile.path else null
-            transactions.run {
-                stickerDao.updateMask(stickerId, maskPath, keepBackground)
-                packDao.bumpVersion(packId, clock.now())
+        // New files get new names: the old ones stay valid until the DB points elsewhere.
+        val revision = fileStore.newRevision()
+        val webpFile = fileStore.stickerWebpFile(packId, stickerId, revision)
+        val maskFile = maskPng?.let { fileStore.stickerMaskFile(packId, stickerId, revision) }
+        val trayFile = trayPng?.let { fileStore.trayFile(packId, revision) }
+        val newFiles = listOfNotNull(webpFile, maskFile, trayFile)
+
+        var result: UpdateStickerResult? = null
+        // Files that are unreferenced once the transaction commits.
+        var unreferenced: List<String?> = emptyList()
+        try {
+            withContext(NonCancellable) {
+                maskFile?.let { fileStore.writeAtomically(it, maskPng) }
+                fileStore.writeAtomically(webpFile, webp)
+                trayFile?.let { fileStore.writeAtomically(it, trayPng) }
             }
-            if (maskPng == null) maskFile.delete()
-            UpdateStickerResult.Success(
-                entity.toModel().copy(maskPath = maskPath, keepBackground = keepBackground),
-            )
+            atomically(onCommitted = { result = it }) {
+                // Re-read inside the transaction: the sticker may have been deleted meanwhile.
+                val current = stickerDao.get(stickerId) ?: return@atomically UpdateStickerResult.NotFound
+                stickerDao.updateRender(stickerId, maskFile?.path, keepBackground, webpFile.path)
+                val oldTray = packDao.get(packId)?.trayIconPath
+                val trayUpdated = trayFile != null && packDao.updateTrayPath(packId, trayFile.path, stickerId) > 0
+                packDao.bumpVersion(packId, clock.now())
+                val staleTray = if (trayUpdated) oldTray?.takeIf { it != trayFile?.path } else trayFile?.path
+                unreferenced = listOf(current.maskPath, current.renderedPath, staleTray)
+                    .filter { it != webpFile.path && it != maskFile?.path }
+                UpdateStickerResult.Success(
+                    current.toModel().copy(
+                        maskPath = maskFile?.path,
+                        keepBackground = keepBackground,
+                        renderedPath = webpFile.path,
+                    ),
+                )
+            }
+        } finally {
+            if (result is UpdateStickerResult.Success) {
+                unreferenced.forEach { fileStore.deleteInPack(packId, it) }
+            } else {
+                // Not stored (sticker gone or exception): drop the files written above.
+                newFiles.forEach { it.delete() }
+            }
         }
+        checkNotNull(result)
     }
 
     private fun Bitmap.toPng(): ByteArray {

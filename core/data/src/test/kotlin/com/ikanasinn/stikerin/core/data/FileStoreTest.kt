@@ -31,4 +31,45 @@ class FileStoreTest {
     fun pathTraversal_isRejected() {
         FileStore(temp.root).packDir("../etc")
     }
+
+    @Test
+    fun revisions_getOwnNames() {
+        val store = FileStore(temp.root)
+        assertThat(store.stickerWebpFile("p1", "s1", "r1").path).endsWith("p1/s1_r1.webp")
+        assertThat(store.stickerMaskFile("p1", "s1", "r1").path).endsWith("p1/mask_s1_r1.png")
+        assertThat(store.trayFile("p1", "r1").path).endsWith("p1/tray_r1.png")
+        assertThat(FileStore.isTrayFileName("tray_r1.png")).isTrue()
+        assertThat(FileStore.isTrayFileName("s1.webp")).isFalse()
+        assertThat(store.newRevision()).isNotEqualTo(store.newRevision())
+    }
+
+    @Test
+    fun deleteSticker_removesAllRevisions_butNotOtherStickers() {
+        val store = FileStore(temp.root)
+        val mine = listOf(
+            store.stickerSourceFile("p1", "s1"),
+            store.stickerWebpFile("p1", "s1"),
+            store.stickerWebpFile("p1", "s1", "r1"),
+            store.stickerMaskFile("p1", "s1", "r2"),
+        )
+        val others = listOf(store.stickerWebpFile("p1", "s10"), store.stickerWebpFile("p1", "s2", "r1"), store.trayFile("p1"))
+        (mine + others).forEach { store.writeAtomically(it, byteArrayOf(1)) }
+
+        store.deleteSticker("p1", "s1")
+
+        mine.forEach { assertThat(it.exists()).isFalse() }
+        others.forEach { assertThat(it.exists()).isTrue() }
+    }
+
+    @Test
+    fun deleteInPack_ignoresFilesOutsideThePack() {
+        val store = FileStore(temp.root)
+        val outside = temp.newFile("keep.png")
+        val inside = store.trayFile("p1", "r1").also { store.writeAtomically(it, byteArrayOf(1)) }
+        store.deleteInPack("p1", outside.path)
+        store.deleteInPack("p1", null)
+        store.deleteInPack("p1", inside.path)
+        assertThat(outside.exists()).isTrue()
+        assertThat(inside.exists()).isFalse()
+    }
 }
