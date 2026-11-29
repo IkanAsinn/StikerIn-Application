@@ -15,6 +15,8 @@ import com.ikanasinn.stikerin.core.data.repository.StickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +60,7 @@ data class NewStickerUiState(
     /** null = the user picks a pack when saving. */
     val targetPackId: String? = null,
 ) {
-    val canSave: Boolean get() = image != null && emojis.isNotEmpty() && !saving
+    val canSave: Boolean get() = image != null && emojis.isNotEmpty() && !saving && !loading
     val isAnimated: Boolean get() = animated != null
 }
 
@@ -81,6 +83,8 @@ class NewStickerViewModel @Inject constructor(
         NewStickerUiState(targetPackId = savedStateHandle.get<String>(PACK_ID_ARG)),
     )
     val uiState: StateFlow<NewStickerUiState> = _uiState
+
+    private var loadJob: Job? = null
 
     private val events = Channel<NewStickerEvent>(Channel.BUFFERED)
     val eventFlow: Flow<NewStickerEvent> = events.receiveAsFlow()
@@ -112,10 +116,16 @@ class NewStickerViewModel @Inject constructor(
     }
 
     private fun load(uri: Uri) {
+        // The file of the current pick may be in use by a save.
+        if (_uiState.value.saving) return
+        // Only the latest pick counts; an older one still copying is dropped.
+        loadJob?.cancel()
         _uiState.update { it.copy(loading = true, error = null) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val media = try {
-                withContext(io) { imageSource.open(uri) }
+                withContext(io) {
+                    imageSource.open(uri).also { if (!isActive) imageSource.release(it) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -123,9 +133,11 @@ class NewStickerViewModel @Inject constructor(
             } catch (e: OutOfMemoryError) {
                 null
             }
+            val previous = _uiState.value.animated
             _uiState.update {
                 when (media) {
-                    null -> it.copy(loading = false, error = NewStickerError.Decode)
+                    // Nothing of the previous pick stays: Save must not use it by mistake.
+                    null -> it.copy(loading = false, image = null, animated = null, error = NewStickerError.Decode)
                     is PickedMedia.Still -> it.copy(loading = false, image = media.bitmap, animated = null, crop = CropMath.fill())
                     is PickedMedia.Animated -> it.copy(
                         loading = false,
@@ -135,7 +147,14 @@ class NewStickerViewModel @Inject constructor(
                     )
                 }
             }
+            previous?.let { imageSource.release(it.file) }
         }
+    }
+
+    override fun onCleared() {
+        // The copy is only needed until it is saved into a pack.
+        loadJob?.cancel()
+        _uiState.value.animated?.let { imageSource.release(it.file) }
     }
 
     fun onGesture(centroidX: Float, centroidY: Float, panX: Float, panY: Float, zoomChange: Float) {

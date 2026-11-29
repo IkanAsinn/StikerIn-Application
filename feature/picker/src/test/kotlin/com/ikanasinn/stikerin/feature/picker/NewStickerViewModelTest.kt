@@ -33,6 +33,11 @@ class NewStickerViewModelTest {
         var animated: PickedMedia.Animated? = null
         override fun open(uri: Uri): PickedMedia = animated ?: PickedMedia.Still(decode(uri))
 
+        val released = mutableListOf<File>()
+        override fun release(file: File) {
+            released += file
+        }
+
         override fun decode(uri: Uri, maxSide: Int): Bitmap {
             if (fail) error("cannot decode")
             return Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
@@ -156,6 +161,39 @@ class NewStickerViewModelTest {
         assertThat(added.crop).isEqualTo(crop)
         assertThat(stickers.added).isEmpty()
         assertThat(images.renders).isEmpty()
+    }
+
+    @Test
+    fun failedRePick_dropsThePreviousPick_andReleasesItsCopy() = runTest {
+        pickVideo()
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("🔥"))
+        assertThat(vm.uiState.value.canSave).isTrue()
+
+        images.animated = null
+        images.fail = true
+        vm.onImagePicked(Uri.parse("content://media/2"))
+
+        val state = vm.uiState.value
+        assertThat(state.error).isEqualTo(NewStickerError.Decode)
+        assertThat(state.image).isNull()
+        assertThat(state.animated).isNull()
+        assertThat(state.canSave).isFalse()
+        assertThat(images.released).containsExactly(File("/cache/source.video"))
+    }
+
+    @Test
+    fun rePick_releasesTheReplacedCopy_only() = runTest {
+        pickVideo()
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        images.animated = images.animated!!.copy(file = File("/cache/second.video"))
+
+        vm.onImagePicked(Uri.parse("content://media/2"))
+
+        assertThat(vm.uiState.value.animated!!.file).isEqualTo(File("/cache/second.video"))
+        assertThat(images.released).containsExactly(File("/cache/source.video"))
     }
 
     @Test

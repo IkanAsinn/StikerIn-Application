@@ -19,6 +19,7 @@ import com.ikanasinn.stikerin.core.media.GifFrameSource
 import com.ikanasinn.stikerin.core.media.VideoFrameSource
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.max
 
@@ -39,6 +40,15 @@ interface StickerImageSource {
      */
     fun open(uri: Uri): PickedMedia
 
+    /** Deletes the cache copy of an animated pick that is no longer needed. */
+    fun release(media: PickedMedia) {
+        if (media is PickedMedia.Animated) release(media.file)
+    }
+
+    fun release(file: File) {
+        file.delete()
+    }
+
     /** Decodes [uri] (EXIF rotation applied) to a software bitmap, longest side ≤ [maxSide]. */
     fun decode(uri: Uri, maxSide: Int = 2048): Bitmap
 
@@ -53,17 +63,31 @@ class AndroidStickerImageSource @Inject constructor(
         val type = context.contentResolver.getType(uri).orEmpty()
         val isGif = type == "image/gif"
         if (!isGif && !type.startsWith("video/")) return PickedMedia.Still(decode(uri))
-        val file = File(context.cacheDir, "picked/${if (isGif) "source.gif" else "source.video"}")
-        copyLimited(uri, file, if (isGif) GifFrameSource.MAX_BYTES else MAX_VIDEO_BYTES)
-        val frames: FrameSource = if (isGif) GifFrameSource.fromFile(file) else VideoFrameSource(file.path)
-        return frames.use { source ->
-            // A one-frame GIF is just a picture.
-            if (isGif && (source as GifFrameSource).frameDurationsMs.size < 2) {
-                PickedMedia.Still(source.frameAt(0, PREVIEW_SIZE))
-            } else {
-                PickedMedia.Animated(file, isGif, source.frameAt(0, PREVIEW_SIZE), source.durationMs)
+        val dir = File(context.cacheDir, "picked")
+        sweepStale(dir)
+        // A new name per pick: a failed or racing pick never touches the file of another one.
+        val file = File(dir, "${UUID.randomUUID()}.${if (isGif) "gif" else "video"}")
+        var keep = false
+        try {
+            copyLimited(uri, file, if (isGif) GifFrameSource.MAX_BYTES else MAX_VIDEO_BYTES)
+            val frames: FrameSource = if (isGif) GifFrameSource.fromFile(file) else VideoFrameSource(file.path)
+            return frames.use { source ->
+                // A one-frame GIF is just a picture.
+                if (isGif && (source as GifFrameSource).frameDurationsMs.size < 2) {
+                    PickedMedia.Still(source.frameAt(0, PREVIEW_SIZE))
+                } else {
+                    PickedMedia.Animated(file, isGif, source.frameAt(0, PREVIEW_SIZE), source.durationMs).also { keep = true }
+                }
             }
+        } finally {
+            if (!keep) file.delete()
         }
+    }
+
+    /** Copies left by a process that died before saving. */
+    private fun sweepStale(dir: File) {
+        val cutoff = System.currentTimeMillis() - STALE_PICK_MS
+        dir.listFiles { f -> f.lastModified() < cutoff }?.forEach { it.delete() }
     }
 
     private fun copyLimited(uri: Uri, target: File, maxBytes: Long) {
@@ -113,6 +137,7 @@ class AndroidStickerImageSource @Inject constructor(
 
 private const val MAX_VIDEO_BYTES = 300L * 1024 * 1024
 private const val PREVIEW_SIZE = 1024
+private const val STALE_PICK_MS = 24 * 60 * 60 * 1000L
 
 @Module
 @InstallIn(SingletonComponent::class)
