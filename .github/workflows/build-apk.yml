@@ -34,9 +34,39 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # Versions come from gradle/libs.versions.toml so the build and CI never disagree.
+      - name: Read NDK and CMake versions
+        id: native
+        run: |
+          echo "ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+          echo "cmake=$(sed -n 's/^cmake = "\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+
+      # The NDK is about 1 GB: download it once, then restore it from the cache.
+      - name: Cache NDK and CMake
+        id: sdk-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk/${{ steps.native.outputs.ndk }}
+            ${{ env.ANDROID_HOME }}/cmake/${{ steps.native.outputs.cmake }}
+          key: sdk-ndk-${{ steps.native.outputs.ndk }}-cmake-${{ steps.native.outputs.cmake }}
+
       # Compose 1.13 needs compileSdk 37.2; the runner image may not ship it yet.
       - name: Install Android platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+
+      - name: Install NDK and CMake
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;${{ steps.native.outputs.ndk }}" "cmake;${{ steps.native.outputs.cmake }}" > /dev/null
+
+      # The portable part of the animated WebP encoder, built and tested on the runner.
+      - name: Native tests
+        run: |
+          cmake -S core/webp/src/test/cpp -B build/native-test -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build/native-test -j4 > /dev/null
+          ctest --test-dir build/native-test --output-on-failure
 
       - name: Build and unit test
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
