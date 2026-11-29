@@ -5,3 +5,7 @@ plugins {
 android {
     namespace = "id.stikerin.feature.picker"
 }
+
+dependencies {
+    testImplementation(project(":core:testing"))
+}

@@ -9,3 +9,7 @@ android {
 dependencies {
     implementation(project(":core:whatsapp"))
 }
+
+dependencies {
+    testImplementation(project(":core:testing"))
+}

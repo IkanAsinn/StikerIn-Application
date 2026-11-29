@@ -1,0 +1,134 @@
+package id.stikerin.feature.picker
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import app.cash.turbine.test
+import com.google.common.truth.Truth.assertThat
+import id.stikerin.core.data.repository.AddStickerResult
+import id.stikerin.core.model.PackWithStickers
+import id.stikerin.core.testing.FakePackRepository
+import id.stikerin.core.testing.FakeStickerRepository
+import id.stikerin.core.testing.FakeUserPreferences
+import id.stikerin.core.testing.MainDispatcherRule
+import id.stikerin.core.testing.testPack
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class NewStickerViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private class FakeImageSource : StickerImageSource {
+        var fail = false
+        val renders = mutableListOf<CropState>()
+        override fun decode(uri: Uri, maxSide: Int): Bitmap {
+            if (fail) error("cannot decode")
+            return Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
+        }
+
+        override fun render(source: Bitmap, crop: CropState, size: Int): Bitmap {
+            renders += crop
+            return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        }
+    }
+
+    private val packs = FakePackRepository(listOf(PackWithStickers(testPack("p1"), emptyList())))
+    private val stickers = FakeStickerRepository(packs)
+    private val prefs = FakeUserPreferences(null)
+    private val images = FakeImageSource()
+    private val uri = Uri.parse("content://media/1")
+
+    private fun viewModel(packId: String? = "p1") = NewStickerViewModel(
+        SavedStateHandle(if (packId != null) mapOf(NewStickerViewModel.PACK_ID_ARG to packId) else emptyMap()),
+        packs, stickers, prefs, images, main.dispatcher,
+    )
+
+    @Test
+    fun pickImage_thenEmoji_enablesSave() = runTest {
+        val vm = viewModel()
+        assertThat(vm.uiState.value.canSave).isFalse()
+        vm.onImagePicked(uri)
+        assertThat(vm.uiState.value.image!!.width).isEqualTo(1000)
+        assertThat(vm.uiState.value.canSave).isFalse()
+        vm.setEmojis(listOf("😀", "😂", "😡", "😴"))
+        assertThat(vm.uiState.value.emojis).hasSize(3)
+        assertThat(vm.uiState.value.canSave).isTrue()
+        assertThat(vm.hasSource).isTrue()
+    }
+
+    @Test
+    fun decodeFailure_setsError() = runTest {
+        images.fail = true
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        assertThat(vm.uiState.value.error).isEqualTo(NewStickerError.Decode)
+        assertThat(vm.uiState.value.image).isNull()
+    }
+
+    @Test
+    fun fitAndFill_changeCrop() = runTest {
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        vm.fit()
+        assertThat(vm.uiState.value.crop.zoom).isEqualTo(0.5f)
+        vm.fill()
+        assertThat(vm.uiState.value.crop).isEqualTo(CropState())
+    }
+
+    @Test
+    fun save_withTargetPack_rendersCropAndEmitsSaved() = runTest {
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        vm.onGesture(0f, 0f, 0.1f, 0f, 1.5f)
+        vm.setEmojis(listOf("🔥"))
+        val crop = vm.uiState.value.crop
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved("p1"))
+        }
+        assertThat(images.renders).containsExactly(crop)
+        assertThat(stickers.added.single().third).containsExactly("🔥")
+        assertThat(stickers.added.single().second.width).isEqualTo(512)
+    }
+
+    @Test
+    fun save_withoutTarget_asksForPack_thenCreatesPack() = runTest {
+        val vm = viewModel(packId = null)
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("😀"))
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.ChoosePack)
+            vm.createPackAndSave("Baru", "Tim")
+            val saved = awaitItem() as NewStickerEvent.Saved
+            assertThat(packs.packs.value.first { it.pack.id == saved.packId }.stickers).hasSize(1)
+        }
+    }
+
+    @Test
+    fun packChoices_excludeFullPacks() = runTest {
+        val vm = viewModel()
+        vm.packChoices.test {
+            assertThat(awaitItem().map { it.id }).containsExactly("p1")
+            packs.edit("p1") { p -> p.copy(stickers = List(30) { id.stikerin.core.testing.testSticker("s$it") }) }
+            assertThat(awaitItem()).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun repositoryError_isShown() = runTest {
+        stickers.addResult = AddStickerResult.TooLarge(150_000, 102_400)
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("😀"))
+        vm.saveTo("p1")
+        assertThat(vm.uiState.value.error).isEqualTo(NewStickerError.TooLarge(150_000, 102_400))
+        assertThat(vm.uiState.value.saving).isFalse()
+    }
+}

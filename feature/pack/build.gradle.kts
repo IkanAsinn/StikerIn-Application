@@ -10,3 +10,7 @@ dependencies {
     implementation(project(":core:whatsapp"))
     implementation(libs.reorderable)
 }
+
+dependencies {
+    testImplementation(project(":core:testing"))
+}
