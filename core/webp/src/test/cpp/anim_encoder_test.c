@@ -41,6 +41,7 @@ int main(int argc, char** argv) {
     StikerinWebpOutput out;
     CHECK(stikerin_encode_animation(rgba, W, H, FRAMES, durations, 75.f, 4, &out) == 0);
     CHECK(out.size > 0);
+    stikerin_free(out.data);
     CHECK(stikerin_encode_animation(NULL, W, H, FRAMES, durations, 75.f, 4, &out) < 0);
     CHECK(stikerin_encode_animation(rgba, W, H, FRAMES, durations, 75.f, 4, &out) == 0);
     if (argc > 1) {
@@ -98,6 +99,32 @@ int main(int argc, char** argv) {
         WebPAnimInfo info;
         CHECK(WebPAnimDecoderGetInfo(decoder, &info));
         CHECK(info.frame_count == 2);
+        WebPAnimDecoderDelete(decoder);
+    }
+    stikerin_free(out.data);
+
+    // Identical frames: libwebp alone would emit a still image, which WhatsApp rejects in an
+    // animated pack. The output must stay animated with the full duration.
+    e = stikerin_anim_new(W, H, 75.f, 4);
+    CHECK(e != NULL);
+    for (int i = 0; i < 4; ++i) CHECK(stikerin_anim_add(e, rgba, W * 4, 100) == 0);
+    CHECK(stikerin_anim_finish(e, &out) == 0);
+    stikerin_anim_delete(e);
+    data.bytes = out.data;
+    data.size = out.size;
+    decoder = WebPAnimDecoderNew(&data, &options);
+    CHECK(decoder != NULL);
+    if (decoder) {
+        WebPAnimInfo info;
+        CHECK(WebPAnimDecoderGetInfo(decoder, &info));
+        CHECK(info.frame_count == 2);
+        CHECK(info.canvas_width == W && info.canvas_height == H);
+        int timestamp = 0;
+        uint8_t* pixels = NULL;
+        while (WebPAnimDecoderHasMoreFrames(decoder)) CHECK(WebPAnimDecoderGetNext(decoder, &pixels, &timestamp));
+        CHECK(timestamp == 400);
+        CHECK(pixels != NULL && pixels[((H / 2) * W + 4) * 4 + 3] == 255);
+        CHECK(pixels != NULL && pixels[((H / 2) * W + W - 4) * 4 + 3] == 0);
         WebPAnimDecoderDelete(decoder);
     }
     stikerin_free(out.data);

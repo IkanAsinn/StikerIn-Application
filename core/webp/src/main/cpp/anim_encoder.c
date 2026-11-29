@@ -69,6 +69,56 @@ int stikerin_anim_add(StikerinAnimEncoder* e, const uint8_t* rgba, int stride, i
     return 0;
 }
 
+/*
+ * WebPAnimEncoder turns an animation whose frames are all identical into a still image, and
+ * WhatsApp rejects still images in an animated pack. Rebuilds such output as two frames that
+ * share the image and split the duration. Output that already has 2+ frames is left as is.
+ */
+static int ensure_two_frames(WebPData* data, int width, int height, int total_ms) {
+    WebPMux* mux = WebPMuxCreate(data, 0);
+    if (mux == NULL) return 0;
+    int frames = 0;
+    if (WebPMuxNumChunks(mux, WEBP_CHUNK_ANMF, &frames) != WEBP_MUX_OK) frames = 0;
+    if (frames >= 2) {
+        WebPMuxDelete(mux);
+        return 1;
+    }
+    WebPMuxFrameInfo frame;
+    if (WebPMuxGetFrame(mux, 1, &frame) != WEBP_MUX_OK) {
+        WebPMuxDelete(mux);
+        return 0;
+    }
+    WebPMuxDelete(mux);
+
+    int ok = 0;
+    WebPMux* out = WebPMuxNew();
+    WebPData assembled;
+    WebPDataInit(&assembled);
+    if (out != NULL) {
+        WebPMuxAnimParams params = {0 /* transparent background */, 0 /* loop forever */};
+        const int first = total_ms / 2;
+        frame.id = WEBP_CHUNK_ANMF;
+        frame.dispose_method = WEBP_MUX_DISPOSE_NONE;
+        frame.blend_method = WEBP_MUX_NO_BLEND;
+        frame.duration = first;
+        ok = WebPMuxSetCanvasSize(out, width, height) == WEBP_MUX_OK &&
+             WebPMuxSetAnimationParams(out, &params) == WEBP_MUX_OK &&
+             WebPMuxPushFrame(out, &frame, 1) == WEBP_MUX_OK;
+        frame.duration = total_ms - first;
+        ok = ok && WebPMuxPushFrame(out, &frame, 1) == WEBP_MUX_OK &&
+             WebPMuxAssemble(out, &assembled) == WEBP_MUX_OK;
+        WebPMuxDelete(out);
+    }
+    WebPDataClear(&frame.bitstream);
+    if (!ok) {
+        WebPDataClear(&assembled);
+        return 0;
+    }
+    WebPDataClear(data);
+    *data = assembled;
+    return 1;
+}
+
 int stikerin_anim_finish(StikerinAnimEncoder* e, StikerinWebpOutput* out) {
     if (e == NULL || out == NULL || e->frames == 0) return ERR_ARGS;
     out->data = NULL;
@@ -77,7 +127,8 @@ int stikerin_anim_finish(StikerinAnimEncoder* e, StikerinWebpOutput* out) {
     WebPDataInit(&data);
     // A NULL frame marks the end; its timestamp sets the last frame's duration.
     if (!WebPAnimEncoderAdd(e->encoder, NULL, e->timestamp, NULL) ||
-        !WebPAnimEncoderAssemble(e->encoder, &data)) {
+        !WebPAnimEncoderAssemble(e->encoder, &data) ||
+        !ensure_two_frames(&data, e->width, e->height, e->timestamp)) {
         WebPDataClear(&data);
         return ERR_ASSEMBLE;
     }
