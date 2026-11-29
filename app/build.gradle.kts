@@ -1,0 +1,47 @@
+plugins {
+    alias(libs.plugins.stikerin.android.application)
+    alias(libs.plugins.stikerin.android.compose)
+    alias(libs.plugins.stikerin.hilt)
+}
+
+android {
+    namespace = "id.stikerin"
+
+    defaultConfig {
+        // Placeholder package; the sticker provider authority is derived from it.
+        applicationId = "id.stikerin"
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    androidResources {
+        // WhatsApp reads files through the provider; keep WebP uncompressed like the sample.
+        noCompress += "webp"
+    }
+}
+
+dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:data"))
+    implementation(project(":core:database"))
+    implementation(project(":core:webp"))
+    implementation(project(":core:whatsapp"))
+    implementation(project(":feature:home"))
+    implementation(project(":feature:pack"))
+    implementation(project(":feature:picker"))
+    implementation(project(":feature:settings"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.kotlinx.serialization.json)
+}
