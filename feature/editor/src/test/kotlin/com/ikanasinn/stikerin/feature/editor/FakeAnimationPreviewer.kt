@@ -22,7 +22,7 @@ class FakeAnimationPreviewer(var durationMs: Long = 6_000) : AnimationPreviewer 
         return List(3) { Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888) }
     }
 
-    override fun estimateBytes(
+    override suspend fun estimateBytes(
         source: StickerSource.Animated,
         layers: List<Layer>,
         images: Map<String, LayerImage>,

@@ -28,8 +28,8 @@ interface AnimationPreviewer {
      */
     fun frames(source: StickerSource.Animated, maxFrames: Int): List<Bitmap>
 
-    /** Expected WebP size in bytes before any size fitting. */
-    fun estimateBytes(
+    /** Expected WebP size in bytes before any size fitting. Stops when the caller is cancelled. */
+    suspend fun estimateBytes(
         source: StickerSource.Animated,
         layers: List<Layer>,
         images: Map<String, LayerImage>,
@@ -56,7 +56,7 @@ class DefaultAnimationPreviewer @Inject constructor(
         out
     }
 
-    override fun estimateBytes(
+    override suspend fun estimateBytes(
         source: StickerSource.Animated,
         layers: List<Layer>,
         images: Map<String, LayerImage>,

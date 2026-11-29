@@ -62,8 +62,14 @@ class FakeFrameSource(
     override val durationMs: Long = 6_000,
 ) : FrameSource {
     var closed = false
+    /** Calls to [forEachFrame]: each one is a decoding pass over the clip. */
+    var passes = 0
+    /** Called before each frame is handed over. */
+    var onFrame: (index: Int) -> Unit = {}
     override fun forEachFrame(timesMs: List<Long>, maxSize: Int, action: (Int, Bitmap) -> Unit) {
+        passes++
         timesMs.forEachIndexed { i, t ->
+            onFrame(i)
             val shade = ((t / 100) % 256).toInt()
             action(i, Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(shade, 0, 0)) })
         }
@@ -79,11 +85,14 @@ class FakeAnimatedEncoder : AnimatedStickerEncoder {
     /** Frames passed to the last encode. */
     val lastFrames = mutableListOf<Bitmap>()
     var encodes = 0
+    /** Thrown by every encode when set, like the native encoder failing. */
+    var failure: Throwable? = null
     override fun encode(frameCount: Int, sourceFps: Int, frames: FrameStream, maxBytes: Int): AnimatedFitResult =
         AnimatedSizeFitter.fit(frameCount, sourceFps, maxBytes) { plan, quality -> encodeOnce(plan, quality, frames) }
 
     override fun encodeOnce(plan: FramePlan, quality: Int, frames: FrameStream): ByteArray {
         encodes++
+        failure?.let { throw it }
         lastFrames.clear()
         frames.frames(plan.indices) { lastFrames += it }
         return ByteArray(plan.indices.size * bytesPerFrame * quality / 75)
