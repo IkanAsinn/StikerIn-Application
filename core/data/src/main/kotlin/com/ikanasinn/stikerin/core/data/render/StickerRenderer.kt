@@ -69,6 +69,23 @@ class StickerRenderer @Inject constructor(typefaces: TypefaceResolver) {
         return processed
     }
 
+    /**
+     * Renders from the editable parts: [source] with [mask] (edges refined), then [layers] with
+     * the pixels in [images] (image layers missing there are skipped), then [effect].
+     */
+    fun renderSticker(
+        source: Bitmap,
+        mask: AlphaMask?,
+        layers: List<Layer>,
+        images: Map<String, LayerImage>,
+        effect: QualityEffect?,
+    ): Bitmap = render(
+        base = MaskedImages.apply(source, mask),
+        layers = layers.filter { it !is Layer.Image || it.id in images },
+        images = images.mapValues { it.value.masked() },
+        effect = effect,
+    )
+
     companion object {
         const val STICKER_SIZE = 512
     }

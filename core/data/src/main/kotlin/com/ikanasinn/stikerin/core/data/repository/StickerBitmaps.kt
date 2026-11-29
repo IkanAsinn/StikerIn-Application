@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.ikanasinn.stikerin.core.data.file.FileStore
 import com.ikanasinn.stikerin.core.data.render.LayerImage
-import com.ikanasinn.stikerin.core.data.render.MaskedImages
 import com.ikanasinn.stikerin.core.data.render.StickerRenderer
 import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.model.QualityEffect
@@ -36,12 +35,7 @@ internal object StickerBitmaps {
         layers: List<Layer>,
         images: Map<String, LayerImage>,
         effect: QualityEffect?,
-    ): Bitmap = renderer.render(
-        base = MaskedImages.apply(source, mask),
-        layers = layers.filter { it !is Layer.Image || it.id in images },
-        images = images.mapValues { it.value.masked() },
-        effect = effect,
-    )
+    ): Bitmap = renderer.renderSticker(source, mask, layers, images, effect)
 
     private fun decode(file: File): Bitmap? {
         if (!file.isFile) return null
