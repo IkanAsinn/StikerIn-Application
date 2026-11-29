@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_author_section">Pembuat</string>
+    <string name="settings_author_label">Nama pembuat default</string>
+    <string name="settings_author_hint">Dipakai untuk pack baru. WhatsApp menampilkannya sebagai \"oleh …\".</string>
+    <string name="settings_save">Simpan</string>
+    <string name="settings_saved">Tersimpan</string>
+    <string name="settings_about_section">Tentang</string>
+    <string name="settings_version">Stikerin versi %1$s</string>
+    <string name="settings_about_body">Gratis, tanpa iklan. Semua foto diproses di HP kamu dan tidak dikirim ke server.</string>
+    <string name="settings_license">Font Inter dipakai dengan SIL Open Font License 1.1.</string>
+</resources>
