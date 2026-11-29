@@ -91,7 +91,7 @@ class NewStickerViewModelTest {
         val crop = vm.uiState.value.crop
         vm.eventFlow.test {
             vm.save()
-            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved("p1"))
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved("p1", "s1"))
         }
         assertThat(images.renders).containsExactly(crop)
         assertThat(stickers.added.single().third).containsExactly("🔥")
@@ -173,7 +173,7 @@ class NewStickerViewModelTest {
         stickers.addError = null
         vm.eventFlow.test {
             vm.save()
-            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved(created))
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved(created, "s2"))
         }
         assertThat(packs.packs.value.count { it.pack.name == "Baru" }).isEqualTo(1)
     }

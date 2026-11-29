@@ -71,7 +71,7 @@ import com.ikanasinn.stikerin.core.designsystem.component.checkerboard
 @Composable
 fun NewStickerScreen(
     onClose: () -> Unit,
-    onSaved: (packId: String) -> Unit,
+    onSaved: (packId: String, stickerId: String) -> Unit,
     viewModel: NewStickerViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,7 +97,7 @@ fun NewStickerScreen(
     LaunchedEffect(viewModel) {
         viewModel.eventFlow.collect { event ->
             when (event) {
-                is NewStickerEvent.Saved -> onSaved(event.packId)
+                is NewStickerEvent.Saved -> onSaved(event.packId, event.stickerId)
                 NewStickerEvent.ChoosePack -> showChooser = true
             }
         }

@@ -52,7 +52,7 @@ data class NewStickerUiState(
 }
 
 sealed interface NewStickerEvent {
-    data class Saved(val packId: String) : NewStickerEvent
+    data class Saved(val packId: String, val stickerId: String) : NewStickerEvent
     data object ChoosePack : NewStickerEvent
 }
 
@@ -158,11 +158,15 @@ class NewStickerViewModel @Inject constructor(
         _uiState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             var packId: String? = null
+            var stickerId: String? = null
             val error = try {
                 packId = resolvePackId()
                 val rendered = withContext(io) { imageSource.render(image, state.crop) }
                 when (val result = stickerRepository.addStaticSticker(packId, rendered, state.emojis)) {
-                    is AddStickerResult.Success -> null
+                    is AddStickerResult.Success -> {
+                        stickerId = result.sticker.id
+                        null
+                    }
                     AddStickerResult.PackFull -> NewStickerError.PackFull
                     AddStickerResult.PackNotFound -> NewStickerError.PackMissing
                     AddStickerResult.WrongPackType -> NewStickerError.WrongPackType
@@ -177,7 +181,9 @@ class NewStickerViewModel @Inject constructor(
                 NewStickerError.SaveFailed
             }
             _uiState.update { it.copy(saving = false, error = error) }
-            if (error == null && packId != null) events.send(NewStickerEvent.Saved(packId))
+            if (error == null && packId != null && stickerId != null) {
+                events.send(NewStickerEvent.Saved(packId, stickerId))
+            }
         }
     }
 

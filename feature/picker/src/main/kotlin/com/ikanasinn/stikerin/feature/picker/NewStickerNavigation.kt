@@ -11,10 +11,10 @@ data class NewStickerRoute(val packId: String? = null)
 
 fun NavGraphBuilder.newStickerScreen(
     onClose: () -> Unit,
-    onSaved: (route: NewStickerRoute, packId: String) -> Unit,
+    onSaved: (route: NewStickerRoute, packId: String, stickerId: String) -> Unit,
 ) {
     composable<NewStickerRoute> { entry ->
         val route = entry.toRoute<NewStickerRoute>()
-        NewStickerScreen(onClose = onClose, onSaved = { onSaved(route, it) })
+        NewStickerScreen(onClose = onClose, onSaved = { packId, stickerId -> onSaved(route, packId, stickerId) })
     }
 }
