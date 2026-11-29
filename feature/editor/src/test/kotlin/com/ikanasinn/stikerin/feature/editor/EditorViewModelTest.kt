@@ -1,14 +1,18 @@
 package com.ikanasinn.stikerin.feature.editor
 
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.ikanasinn.stikerin.core.data.render.StickerRenderer
 import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
+import com.ikanasinn.stikerin.core.fonts.TypefaceResolver
 import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
 import com.ikanasinn.stikerin.core.segmentation.SegmentationAvailability
 import com.ikanasinn.stikerin.core.segmentation.SubjectSegmenterGateway
+import com.ikanasinn.stikerin.core.testing.FakeFontRepository
 import com.ikanasinn.stikerin.core.testing.FakePackRepository
 import com.ikanasinn.stikerin.core.testing.FakeSegmenter
 import com.ikanasinn.stikerin.core.testing.FakeStickerRepository
@@ -35,11 +39,22 @@ class EditorViewModelTest {
         sources["s1"] = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
     }
     private val segmenter = FakeSegmenter()
+    private val fonts = FakeFontRepository()
+    private val images = FakeLayerImageLoader()
 
-    private fun viewModel(id: String = "s1", autoRemove: Boolean = false) = EditorViewModel(
+    private fun viewModel(
+        id: String = "s1",
+        autoRemove: Boolean = false,
+        gateway: SubjectSegmenterGateway = segmenter,
+    ) = EditorViewModel(
         SavedStateHandle(mapOf(EditorViewModel.STICKER_ID_ARG to id, EditorViewModel.AUTO_REMOVE_ARG to autoRemove)),
         stickers,
-        segmenter,
+        packs,
+        gateway,
+        fonts,
+        StickerRenderer(TypefaceResolver { Typeface.DEFAULT }),
+        images,
+        main.dispatcher,
     )
 
     @Test
@@ -109,11 +124,7 @@ class EditorViewModelTest {
                 return segmenter.ensureModel { onProgress(it); seen += vm.uiState.value.autoStatus }
             }
         }
-        vm = EditorViewModel(
-            SavedStateHandle(mapOf(EditorViewModel.STICKER_ID_ARG to "s1")),
-            stickers,
-            recording,
-        )
+        vm = viewModel(gateway = recording)
         vm.setAutoRemove(true)
         assertThat(seen).containsExactly(
             AutoRemoveStatus.Checking,
