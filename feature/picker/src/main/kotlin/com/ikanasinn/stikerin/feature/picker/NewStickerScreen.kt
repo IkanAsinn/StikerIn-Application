@@ -173,6 +173,7 @@ fun NewStickerScreen(
             SecondaryButton(
                 stringResource(R.string.picker_change_photo),
                 onClick = launchPicker,
+                enabled = !state.saving,
                 icon = Icons.Outlined.PhotoLibrary,
                 modifier = Modifier.fillMaxWidth(),
             )

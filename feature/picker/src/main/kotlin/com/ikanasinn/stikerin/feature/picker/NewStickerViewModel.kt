@@ -16,7 +16,6 @@ import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,22 +110,23 @@ class NewStickerViewModel @Inject constructor(
     }
 
     fun onImagePicked(uri: Uri) {
+        // The current pick's file may be in use by a save; the button is disabled meanwhile.
+        if (_uiState.value.saving) return
         savedStateHandle[SOURCE_URI_KEY] = uri.toString()
         load(uri)
     }
 
     private fun load(uri: Uri) {
-        // The file of the current pick may be in use by a save.
-        if (_uiState.value.saving) return
         // Only the latest pick counts; an older one still copying is dropped.
         loadJob?.cancel()
         _uiState.update { it.copy(loading = true, error = null) }
         loadJob = viewModelScope.launch {
+            var opened: PickedMedia? = null
             val media = try {
-                withContext(io) {
-                    imageSource.open(uri).also { if (!isActive) imageSource.release(it) }
-                }
+                withContext(io) { imageSource.open(uri).also { opened = it } }
             } catch (e: CancellationException) {
+                // Superseded or closed: the copy it made is not needed.
+                opened?.let { imageSource.release(it) }
                 throw e
             } catch (e: Exception) {
                 null

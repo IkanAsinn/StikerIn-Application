@@ -92,9 +92,12 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
     var addResult: AddStickerResult? = null
     /** When set, [addStaticSticker] throws it (e.g. an IOException for a full disk). */
     var addError: Throwable? = null
+    /** When set, [addStaticSticker] suspends until it completes, to observe an in-progress save. */
+    var addGate: CompletableDeferred<Unit>? = null
 
     override suspend fun addStaticSticker(packId: String, image: Bitmap, emojis: List<String>): AddStickerResult {
         added += Triple(packId, image, emojis)
+        addGate?.await()
         addError?.let { throw it }
         addResult?.let { return it }
         val sticker = testSticker("s${added.size}", packId, emojis = emojis)

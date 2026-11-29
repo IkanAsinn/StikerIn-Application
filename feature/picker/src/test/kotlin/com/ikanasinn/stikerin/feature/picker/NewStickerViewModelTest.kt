@@ -184,6 +184,26 @@ class NewStickerViewModelTest {
     }
 
     @Test
+    fun pickWhileSaving_isIgnored_andKeepsTheSavedUri() = runTest {
+        val handle = SavedStateHandle(mapOf(NewStickerViewModel.PACK_ID_ARG to "p1"))
+        val vm = NewStickerViewModel(handle, packs, stickers, prefs, images, main.dispatcher)
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("🔥"))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        stickers.addGate = gate
+        vm.save()
+        assertThat(vm.uiState.value.saving).isTrue()
+
+        pickVideo()
+        vm.onImagePicked(Uri.parse("content://media/2"))
+
+        assertThat(vm.uiState.value.isAnimated).isFalse()
+        assertThat(handle.get<String>("sourceUri")).isEqualTo(uri.toString())
+        gate.complete(Unit)
+        assertThat(stickers.added).hasSize(1)
+    }
+
+    @Test
     fun rePick_releasesTheReplacedCopy_only() = runTest {
         pickVideo()
         val vm = viewModel("p1")
