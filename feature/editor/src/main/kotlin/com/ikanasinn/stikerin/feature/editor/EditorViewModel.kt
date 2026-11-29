@@ -373,7 +373,8 @@ class EditorViewModel @Inject constructor(
         val id = gestureLayerId ?: return
         _uiState.update { state ->
             val layers = state.layers.map { if (it.id == id) LayerGeometry.transform(it, dx, dy, zoom, rotationDeg) else it }
-            state.copy(layers = layers, hasChanges = Snapshot(state.mask!!, state.autoRemove, layers, state.images, state.effect) != saved)
+            val next = state.copy(layers = layers)
+            next.copy(hasChanges = next.snapshot() != saved)
         }
         requestPreview()
     }
