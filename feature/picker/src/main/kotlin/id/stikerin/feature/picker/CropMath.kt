@@ -1,6 +1,5 @@
 package id.stikerin.feature.picker
 
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -54,12 +53,18 @@ object CropMath {
         val factor = zoom / crop.zoom
         val x = (crop.offsetX - centroidX) * factor + centroidX + panX
         val y = (crop.offsetY - centroidY) * factor + centroidY + panY
-        return CropState(zoom, clampOffset(x), clampOffset(y))
+        val shortSide = min(srcWidth, srcHeight).toFloat()
+        val limitX = maxOffset(zoom * srcWidth / shortSide)
+        val limitY = maxOffset(zoom * srcHeight / shortSide)
+        return CropState(zoom, x.coerceIn(-limitX, limitX), y.coerceIn(-limitY, limitY))
     }
 
-    /** Keeps the image center inside the square so the image never leaves it entirely. */
-    private fun clampOffset(value: Float): Float =
-        if (abs(value) <= MAX_OFFSET) value else MAX_OFFSET * kotlin.math.sign(value)
+    /**
+     * Largest allowed |offset| on one axis, where [extent] is the image size on that axis in
+     * square widths. An image larger than the square can be panned until either edge meets the
+     * square's edge; a smaller one can move until its center reaches the square's edge.
+     */
+    fun maxOffset(extent: Float): Float = max(MIN_OFFSET_LIMIT, (extent - 1f) / 2f)
 
-    private const val MAX_OFFSET = 0.5f
+    private const val MIN_OFFSET_LIMIT = 0.5f
 }

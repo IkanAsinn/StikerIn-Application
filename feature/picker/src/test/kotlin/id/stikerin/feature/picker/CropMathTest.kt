@@ -72,4 +72,34 @@ class CropMathTest {
         assertThat(crop.offsetX).isWithin(eps).of(0.5f)
         assertThat(crop.offsetY).isWithin(eps).of(-0.5f)
     }
+
+    @Test
+    fun zoomedIn_canPanUntilImageEdgeMeetsSquareEdge() {
+        // Square image at zoom 4 is 4 squares wide: its center may move 1.5 squares each way.
+        val zoomed = CropState(zoom = 4f)
+        val crop = CropMath.applyGesture(zoomed, 1000, 1000, 0f, 0f, panX = 10f, panY = -10f, zoomChange = 1f)
+        assertThat(crop.offsetX).isWithin(eps).of(1.5f)
+        assertThat(crop.offsetY).isWithin(eps).of(-1.5f)
+
+        // At that offset the image's left edge sits exactly on the square's left edge.
+        val t = CropMath.transform(1000, 1000, 1f, crop)
+        assertThat(t.dx).isWithin(eps).of(0f)
+    }
+
+    @Test
+    fun panorama_atFill_canReachBothEnds() {
+        // 3000x1000 at fill is 3 squares wide: x may move ±1, y (exactly one square) keeps ±0.5.
+        val crop = CropMath.applyGesture(CropState(), 3000, 1000, 0f, 0f, panX = -5f, panY = 5f, zoomChange = 1f)
+        assertThat(crop.offsetX).isWithin(eps).of(-1f)
+        assertThat(crop.offsetY).isWithin(eps).of(0.5f)
+        val t = CropMath.transform(3000, 1000, 1f, crop)
+        assertThat(t.dx + 3000 * t.scale).isWithin(eps).of(1f)
+    }
+
+    @Test
+    fun maxOffset_neverBelowHalfSquare() {
+        assertThat(CropMath.maxOffset(0.5f)).isWithin(eps).of(0.5f)
+        assertThat(CropMath.maxOffset(1f)).isWithin(eps).of(0.5f)
+        assertThat(CropMath.maxOffset(5f)).isWithin(eps).of(2f)
+    }
 }
