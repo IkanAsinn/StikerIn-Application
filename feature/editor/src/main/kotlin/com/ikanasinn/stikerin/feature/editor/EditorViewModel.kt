@@ -1,5 +1,6 @@
 package com.ikanasinn.stikerin.feature.editor
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -41,6 +42,7 @@ import com.ikanasinn.stikerin.feature.editor.mask.BrushSettings
 import com.ikanasinn.stikerin.feature.editor.mask.BrushTool
 import com.ikanasinn.stikerin.feature.editor.mask.MaskHistory
 import com.ikanasinn.stikerin.feature.editor.mask.MaskPoint
+import com.ikanasinn.stikerin.feature.editor.mask.SmartEdgeGuide
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -117,6 +119,10 @@ class EditorViewModel @Inject constructor(
 
     private var lastPoint: MaskPoint? = null
     private var strokeTarget: StrokeTarget? = null
+    private var strokeGuide: SmartEdgeGuide? = null
+
+    /** ARGB pixels for smart edge, by image (base source or image layer); images never change in place. */
+    private val guidePixels = mutableMapOf<Bitmap, IntArray>()
 
     /** The state before the layer gesture in progress. */
     private var gestureBefore: Snapshot? = null
@@ -792,6 +798,12 @@ class EditorViewModel @Inject constructor(
 
     fun setBrushMode(mode: BrushMode) = _uiState.update { it.copy(brush = it.brush.copy(mode = mode)) }
 
+    fun setSmartEdge(enabled: Boolean) = _uiState.update { it.copy(brush = it.brush.copy(smartEdge = enabled)) }
+
+    fun setSmartTolerance(tolerance: Float) = _uiState.update {
+        it.copy(brush = it.brush.copy(tolerance = tolerance.coerceIn(BrushSettings.MIN_TOLERANCE, BrushSettings.MAX_TOLERANCE)))
+    }
+
     fun setBrushRadius(radius: Float) = _uiState.update {
         it.copy(brush = it.brush.copy(radius = radius.coerceIn(BrushSettings.MIN_RADIUS, BrushSettings.MAX_RADIUS)))
     }
@@ -826,6 +838,7 @@ class EditorViewModel @Inject constructor(
         coalesceKey = null
         strokeTarget = target
         lastPoint = point
+        strokeGuide = guideFor(target, point)
         paint(target, null, point)
     }
 
@@ -839,13 +852,37 @@ class EditorViewModel @Inject constructor(
     fun strokeEnd() {
         lastPoint = null
         strokeTarget = null
+        strokeGuide = null
     }
+
+    /** The smart-edge guide for a stroke starting at [point] (sticker px), or null when it is off. */
+    private fun guideFor(target: StrokeTarget, point: MaskPoint): SmartEdgeGuide? {
+        val state = _uiState.value
+        if (!state.brush.smartEdge) return null
+        val (bitmap, start) = when (target) {
+            StrokeTarget.Base -> (state.source ?: return null) to point
+            is StrokeTarget.Image -> {
+                val layer = state.layers.firstOrNull { it.id == target.layerId } ?: return null
+                val image = state.images[target.layerId] ?: return null
+                image.bitmap to toImagePoint(layer, image, point)
+            }
+        }
+        val pixels = guidePixels.getOrPut(bitmap) {
+            IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
+        }
+        return SmartEdgeGuide.at(pixels, bitmap.width, bitmap.height, start, state.brush.tolerance)
+    }
+
+    /** Sticker px → pixels of an image layer's bitmap. */
+    private fun toImagePoint(layer: Layer, image: EditorImage, p: MaskPoint): MaskPoint =
+        LayerGeometry.toLocal(layer, p).let { MaskPoint(it.x + image.bitmap.width / 2f, it.y + image.bitmap.height / 2f) }
 
     /** A second finger turned the stroke into a zoom/pan: put the mask back as it was. */
     fun strokeCancel() {
         if (lastPoint == null) return
         lastPoint = null
         strokeTarget = null
+        strokeGuide = null
         val before = history.discardLast() ?: return
         show(before)
     }
@@ -855,18 +892,24 @@ class EditorViewModel @Inject constructor(
         when (target) {
             StrokeTarget.Base -> {
                 val mask = state.mask ?: return
-                if (from == null) BrushTool.dab(mask, to, state.brush) else BrushTool.line(mask, from, to, state.brush)
+                if (from == null) {
+                    BrushTool.dab(mask, to, state.brush, strokeGuide)
+                } else {
+                    BrushTool.line(mask, from, to, state.brush, strokeGuide)
+                }
             }
             is StrokeTarget.Image -> {
                 val layer = state.layers.firstOrNull { it.id == target.layerId } ?: return
                 val image = state.images[target.layerId] ?: return
                 val mask = image.mask ?: return
                 // Sticker px → image px; the brush keeps its on-screen size.
-                fun local(p: MaskPoint) = LayerGeometry.toLocal(layer, p).let {
-                    MaskPoint(it.x + image.bitmap.width / 2f, it.y + image.bitmap.height / 2f)
-                }
+                fun local(p: MaskPoint) = toImagePoint(layer, image, p)
                 val brush = state.brush.copy(radius = state.brush.radius / layer.scale)
-                if (from == null) BrushTool.dab(mask, local(to), brush) else BrushTool.line(mask, local(from), local(to), brush)
+                if (from == null) {
+                    BrushTool.dab(mask, local(to), brush, strokeGuide)
+                } else {
+                    BrushTool.line(mask, local(from), local(to), brush, strokeGuide)
+                }
             }
         }
         _uiState.update {

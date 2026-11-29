@@ -29,6 +29,7 @@ import com.ikanasinn.stikerin.feature.editor.PreviewBackground
 import com.ikanasinn.stikerin.feature.editor.R
 import com.ikanasinn.stikerin.feature.editor.SectionLabel
 import com.ikanasinn.stikerin.feature.editor.Segmented
+import com.ikanasinn.stikerin.feature.editor.SwitchRow
 import kotlin.math.roundToInt
 
 @Composable
@@ -86,6 +87,27 @@ internal fun BrushControls(state: EditorUiState, actions: EditorActions) {
                 )
             },
         )
+        SwitchRow(
+            label = stringResource(R.string.editor_smart_edge),
+            checked = state.brush.smartEdge,
+            onCheckedChange = actions.onSmartEdge,
+            enabled = state.canEdit,
+            supporting = stringResource(R.string.editor_smart_edge_hint),
+        )
+        if (state.brush.smartEdge) {
+            LabeledSlider(
+                label = stringResource(R.string.editor_smart_tolerance),
+                value = stringResource(R.string.editor_brush_feather_value, (state.brush.tolerance * 100).roundToInt()),
+                slider = {
+                    Slider(
+                        value = state.brush.tolerance,
+                        onValueChange = actions.onSmartTolerance,
+                        valueRange = BrushSettings.MIN_TOLERANCE..BrushSettings.MAX_TOLERANCE,
+                        enabled = state.canEdit,
+                    )
+                },
+            )
+        }
     }
 }
 

@@ -64,4 +64,45 @@ class BrushToolTest {
         assertThat(mask[0, 0]).isEqualTo(0)
         assertThat(mask[7, 7]).isEqualTo(0)
     }
+
+    /** Left half red, right half blue (32x32). */
+    private fun twoColors(): IntArray = IntArray(32 * 32) { i -> if (i % 32 < 16) 0xFFFF0000.toInt() else 0xFF0000FF.toInt() }
+
+    @Test
+    fun smartEdge_onlyErasesColorsLikeTheStart() {
+        val mask = AlphaMask.opaque(32, 32)
+        val guide = SmartEdgeGuide.at(twoColors(), 32, 32, MaskPoint(12f, 16f), tolerance = 0.2f)
+        // The brush covers both halves, but the stroke started on red.
+        BrushTool.dab(mask, MaskPoint(16f, 16f), hardErase.copy(radius = 8f), guide)
+        assertThat(mask[12, 16]).isEqualTo(0)
+        assertThat(mask[15, 16]).isEqualTo(0)
+        assertThat(mask[16, 16]).isEqualTo(255)
+        assertThat(mask[20, 16]).isEqualTo(255)
+    }
+
+    @Test
+    fun smartEdge_fadesOverToleranceBand_insteadOfCuttingHard() {
+        val red = 0xFFFF0000.toInt()
+        // Distance of this color from red is just above the tolerance, inside the soft band.
+        val near = 0xFFC80000.toInt()
+        val d = SmartEdgeGuide.colorDistance(red, near)
+        val guide = SmartEdgeGuide(IntArray(4) { near }, 2, 2, red, tolerance = d * 0.9f)
+        val w = guide.weight(0, 0)
+        assertThat(w).isGreaterThan(0f)
+        assertThat(w).isLessThan(1f)
+        assertThat(SmartEdgeGuide(IntArray(4) { red }, 2, 2, red, 0.1f).weight(1, 1)).isEqualTo(1f)
+        assertThat(SmartEdgeGuide(IntArray(4) { 0xFF0000FF.toInt() }, 2, 2, red, 0.1f).weight(1, 1)).isEqualTo(0f)
+    }
+
+    @Test
+    fun smartEdge_referenceIsAveragedAroundStart_andGuideOfOtherSizeIsIgnored() {
+        val pixels = IntArray(9) { 0xFF000000.toInt() }.also { it[4] = 0xFFFFFFFF.toInt() }
+        // One white pixel among black: the 3x3 average stays dark, so black is "similar".
+        val guide = SmartEdgeGuide.at(pixels, 3, 3, MaskPoint(1f, 1f), tolerance = 0.2f)
+        assertThat(guide.weight(0, 0)).isEqualTo(1f)
+
+        val mask = AlphaMask.opaque(32, 32)
+        BrushTool.dab(mask, MaskPoint(16f, 16f), hardErase, guide)
+        assertThat(mask[16, 16]).isEqualTo(0)
+    }
 }

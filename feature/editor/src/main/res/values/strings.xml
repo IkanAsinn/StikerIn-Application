@@ -154,4 +154,7 @@
     <string name="editor_anim_play">Putar pratinjau</string>
     <string name="editor_anim_stop">Hentikan pratinjau</string>
     <string name="editor_anim_background_hint">Stiker animasi memakai latar asli. Pratinjau memutar frame tanpa efek.</string>
+    <string name="editor_smart_edge">Smart edge</string>
+    <string name="editor_smart_edge_hint">Kuas hanya mengubah warna yang mirip dengan titik awal sapuan, jadi tepi subjek tetap rapi.</string>
+    <string name="editor_smart_tolerance">Toleransi warna</string>
 </resources>

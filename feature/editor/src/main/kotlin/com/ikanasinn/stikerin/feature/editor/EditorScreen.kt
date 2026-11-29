@@ -123,6 +123,8 @@ fun EditorScreen(
             onBrushMode = viewModel::setBrushMode,
             onBrushRadius = viewModel::setBrushRadius,
             onBrushFeather = viewModel::setBrushFeather,
+            onSmartEdge = viewModel::setSmartEdge,
+            onSmartTolerance = viewModel::setSmartTolerance,
             onPreview = viewModel::setPreview,
             canvas = CanvasCallbacks(
                 onStrokeStart = viewModel::strokeStart,
@@ -194,6 +196,8 @@ internal class EditorActions(
     val onBrushMode: (BrushMode) -> Unit = {},
     val onBrushRadius: (Float) -> Unit = {},
     val onBrushFeather: (Float) -> Unit = {},
+    val onSmartEdge: (Boolean) -> Unit = {},
+    val onSmartTolerance: (Float) -> Unit = {},
     val onPreview: (PreviewBackground) -> Unit = {},
     val canvas: CanvasCallbacks = CanvasCallbacks(),
     val onSelectLayer: (String) -> Unit = {},

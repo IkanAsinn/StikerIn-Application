@@ -20,6 +20,7 @@ import com.ikanasinn.stikerin.core.testing.MainDispatcherRule
 import com.ikanasinn.stikerin.core.testing.testPack
 import com.ikanasinn.stikerin.core.testing.testSticker
 import com.ikanasinn.stikerin.feature.editor.mask.BrushMode
+import com.ikanasinn.stikerin.feature.editor.mask.BrushSettings
 import com.ikanasinn.stikerin.feature.editor.mask.MaskPoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
@@ -193,6 +194,31 @@ class EditorViewModelTest {
         vm.redo()
         assertThat(vm.uiState.value.mask!![4, 4]).isEqualTo(0)
         assertThat(vm.uiState.value.canRedo).isFalse()
+    }
+
+    @Test
+    fun smartEdge_strokeStopsAtColorChange_andToleranceIsClamped() = runTest {
+        // Left half red, right half blue.
+        stickers.sources["s1"] = Bitmap.createBitmap(
+            IntArray(SIZE * SIZE) { i -> if (i % SIZE < SIZE / 2) android.graphics.Color.RED else android.graphics.Color.BLUE },
+            SIZE, SIZE, Bitmap.Config.ARGB_8888,
+        )
+        val vm = viewModel()
+        vm.setBrushMode(BrushMode.Erase)
+        vm.setBrushRadius(4f)
+        vm.setBrushFeather(0f)
+        vm.setSmartEdge(true)
+        val mid = SIZE / 2f
+        // Starts on red, then sweeps across into blue.
+        vm.strokeStart(MaskPoint(mid - 3f, mid))
+        vm.strokeMove(MaskPoint(mid + 3f, mid))
+        vm.strokeEnd()
+        val mask = vm.uiState.value.mask!!
+        assertThat(mask[SIZE / 2 - 2, SIZE / 2]).isEqualTo(0)
+        assertThat(mask[SIZE / 2 + 2, SIZE / 2]).isEqualTo(255)
+
+        vm.setSmartTolerance(5f)
+        assertThat(vm.uiState.value.brush.tolerance).isEqualTo(BrushSettings.MAX_TOLERANCE)
     }
 
     @Test
