@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ikanasinn.stikerin.core.data.render.LayerPainter
+import com.ikanasinn.stikerin.core.data.render.MaskedImages
 import com.ikanasinn.stikerin.core.designsystem.theme.StikerinTheme
 import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
@@ -259,22 +260,28 @@ private class CanvasPaints {
     val maskIn = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 }
 
-/** Image layers with their mask applied, recomputed only when the image or (for a live mask) its pixels change. */
+/**
+ * Image layers with their mask applied, recomputed only when the image or (for a live mask) its
+ * pixels change. A mask that is not being painted gets the same edge refinement as the saved
+ * sticker; while painting, the raw mask is shown so the brush feels direct and stays fast.
+ */
 private class MaskedImageCache {
-    private class Entry(val image: EditorImage, val revision: Long, val bitmap: Bitmap)
+    private class Entry(val image: EditorImage, val live: Boolean, val revision: Long, val bitmap: Bitmap)
 
     private val entries = mutableMapOf<String, Entry>()
 
     fun get(id: String, image: EditorImage, live: Boolean, revision: Long): Bitmap {
         val mask = image.mask ?: return image.bitmap
         val cached = entries[id]
-        if (cached != null && cached.image === image && (!live || cached.revision == revision)) return cached.bitmap
-        val bitmap = if (mask.width == image.bitmap.width && mask.height == image.bitmap.height) {
-            MaskBitmaps.applyMask(image.bitmap, mask)
-        } else {
-            image.bitmap
+        if (cached != null && cached.image === image && cached.live == live && (!live || cached.revision == revision)) {
+            return cached.bitmap
         }
-        entries[id] = Entry(image, revision, bitmap)
+        val bitmap = when {
+            mask.width != image.bitmap.width || mask.height != image.bitmap.height -> image.bitmap
+            live -> MaskBitmaps.applyMask(image.bitmap, mask)
+            else -> MaskedImages.apply(image.bitmap, mask)
+        }
+        entries[id] = Entry(image, live, revision, bitmap)
         return bitmap
     }
 }
