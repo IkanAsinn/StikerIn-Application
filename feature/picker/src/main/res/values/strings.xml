@@ -17,4 +17,5 @@
     <string name="picker_error_pack_full">Pack sudah berisi 30 stiker.</string>
     <string name="picker_error_pack_missing">Pack tidak ditemukan.</string>
     <string name="picker_error_wrong_type">Pack animasi tidak bisa diisi stiker statis.</string>
+    <string name="picker_error_save_failed">Stiker gagal disimpan. Pastikan penyimpanan HP masih cukup, lalu coba lagi.</string>
 </resources>

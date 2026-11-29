@@ -11,6 +11,7 @@ import id.stikerin.core.data.repository.AddStickerResult
 import id.stikerin.core.data.repository.PackRepository
 import id.stikerin.core.data.repository.StickerRepository
 import id.stikerin.core.data.repository.UserPreferencesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,7 @@ sealed interface NewStickerError {
     data object PackFull : NewStickerError
     data object PackMissing : NewStickerError
     data object WrongPackType : NewStickerError
+    data object SaveFailed : NewStickerError
 }
 
 data class NewStickerUiState(
@@ -139,31 +141,43 @@ class NewStickerViewModel @Inject constructor(
         }
     }
 
-    fun saveTo(packId: String) {
+    fun saveTo(packId: String) = startSave { packId }
+
+    /** Creates a pack and saves into it. If saving then fails, a retry reuses the new pack. */
+    fun createPackAndSave(name: String, author: String) = startSave {
+        val pack = packRepository.createPack(name, author)
+        _uiState.update { it.copy(targetPackId = pack.id) }
+        if (preferences.authorName.first().isNullOrBlank()) preferences.setAuthorName(author)
+        pack.id
+    }
+
+    private fun startSave(resolvePackId: suspend () -> String) {
         val state = _uiState.value
         val image = state.image ?: return
         if (!state.canSave) return
         _uiState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
-            val rendered = withContext(io) { imageSource.render(image, state.crop) }
-            val result = stickerRepository.addStaticSticker(packId, rendered, state.emojis)
-            val error = when (result) {
-                is AddStickerResult.Success -> null
-                AddStickerResult.PackFull -> NewStickerError.PackFull
-                AddStickerResult.PackNotFound -> NewStickerError.PackMissing
-                AddStickerResult.WrongPackType -> NewStickerError.WrongPackType
-                is AddStickerResult.TooLarge -> NewStickerError.TooLarge(result.smallestSize, result.limitBytes)
+            var packId: String? = null
+            val error = try {
+                packId = resolvePackId()
+                val rendered = withContext(io) { imageSource.render(image, state.crop) }
+                when (val result = stickerRepository.addStaticSticker(packId, rendered, state.emojis)) {
+                    is AddStickerResult.Success -> null
+                    AddStickerResult.PackFull -> NewStickerError.PackFull
+                    AddStickerResult.PackNotFound -> NewStickerError.PackMissing
+                    AddStickerResult.WrongPackType -> NewStickerError.WrongPackType
+                    is AddStickerResult.TooLarge -> NewStickerError.TooLarge(result.smallestSize, result.limitBytes)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // IO failure (e.g. disk full) or a failed invariant: report instead of crashing.
+                NewStickerError.SaveFailed
+            } catch (e: OutOfMemoryError) {
+                NewStickerError.SaveFailed
             }
             _uiState.update { it.copy(saving = false, error = error) }
-            if (error == null) events.send(NewStickerEvent.Saved(packId))
-        }
-    }
-
-    fun createPackAndSave(name: String, author: String) {
-        viewModelScope.launch {
-            val pack = packRepository.createPack(name, author)
-            if (preferences.authorName.first().isNullOrBlank()) preferences.setAuthorName(author)
-            saveTo(pack.id)
+            if (error == null && packId != null) events.send(NewStickerEvent.Saved(packId))
         }
     }
 

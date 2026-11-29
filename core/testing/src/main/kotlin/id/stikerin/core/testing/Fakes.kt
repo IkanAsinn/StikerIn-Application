@@ -71,9 +71,12 @@ class FakePackRepository(initial: List<PackWithStickers> = emptyList()) : PackRe
 class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepository {
     val added = mutableListOf<Triple<String, Bitmap, List<String>>>()
     var addResult: AddStickerResult? = null
+    /** When set, [addStaticSticker] throws it (e.g. an IOException for a full disk). */
+    var addError: Throwable? = null
 
     override suspend fun addStaticSticker(packId: String, image: Bitmap, emojis: List<String>): AddStickerResult {
         added += Triple(packId, image, emojis)
+        addError?.let { throw it }
         addResult?.let { return it }
         val sticker = testSticker("s${added.size}", packId, emojis = emojis)
         packs.edit(packId) { it.copy(stickers = it.stickers + sticker) }

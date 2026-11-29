@@ -256,6 +256,7 @@ private fun errorText(error: NewStickerError): String = when (error) {
     NewStickerError.PackFull -> stringResource(R.string.picker_error_pack_full)
     NewStickerError.PackMissing -> stringResource(R.string.picker_error_pack_missing)
     NewStickerError.WrongPackType -> stringResource(R.string.picker_error_wrong_type)
+    NewStickerError.SaveFailed -> stringResource(R.string.picker_error_save_failed)
     is NewStickerError.TooLarge ->
         stringResource(R.string.picker_error_too_large, (error.sizeBytes + 1023) / 1024, error.limitBytes / 1024)
 }

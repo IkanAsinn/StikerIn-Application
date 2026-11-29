@@ -25,6 +25,7 @@ class NewStickerViewModelTest {
 
     private class FakeImageSource : StickerImageSource {
         var fail = false
+        var renderError: Throwable? = null
         val renders = mutableListOf<CropState>()
         override fun decode(uri: Uri, maxSide: Int): Bitmap {
             if (fail) error("cannot decode")
@@ -32,6 +33,7 @@ class NewStickerViewModelTest {
         }
 
         override fun render(source: Bitmap, crop: CropState, size: Int): Bitmap {
+            renderError?.let { throw it }
             renders += crop
             return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         }
@@ -130,5 +132,49 @@ class NewStickerViewModelTest {
         vm.saveTo("p1")
         assertThat(vm.uiState.value.error).isEqualTo(NewStickerError.TooLarge(150_000, 102_400))
         assertThat(vm.uiState.value.saving).isFalse()
+    }
+
+    @Test
+    fun saveThrowing_showsSaveFailed_insteadOfCrashing() = runTest {
+        stickers.addError = java.io.IOException("No space left on device")
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("😀"))
+        vm.eventFlow.test {
+            vm.saveTo("p1")
+            expectNoEvents()
+        }
+        assertThat(vm.uiState.value.error).isEqualTo(NewStickerError.SaveFailed)
+        assertThat(vm.uiState.value.saving).isFalse()
+        assertThat(vm.uiState.value.canSave).isTrue()
+    }
+
+    @Test
+    fun renderOutOfMemory_showsSaveFailed() = runTest {
+        images.renderError = OutOfMemoryError()
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("😀"))
+        vm.saveTo("p1")
+        assertThat(vm.uiState.value.error).isEqualTo(NewStickerError.SaveFailed)
+        assertThat(stickers.added).isEmpty()
+    }
+
+    @Test
+    fun createPackAndSave_failure_thenRetry_reusesCreatedPack() = runTest {
+        stickers.addError = java.io.IOException("disk full")
+        val vm = viewModel(packId = null)
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("😀"))
+        vm.createPackAndSave("Baru", "Tim")
+        assertThat(vm.uiState.value.error).isEqualTo(NewStickerError.SaveFailed)
+        val created = vm.uiState.value.targetPackId!!
+
+        stickers.addError = null
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved(created))
+        }
+        assertThat(packs.packs.value.count { it.pack.name == "Baru" }).isEqualTo(1)
     }
 }
