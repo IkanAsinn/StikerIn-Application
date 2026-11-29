@@ -24,5 +24,7 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
         ).forEach { dependencies.add("implementation", libs.findLibrary(it).get()) }
         dependencies.add("testImplementation", libs.findLibrary("turbine").get())
         dependencies.add("testImplementation", libs.findLibrary("robolectric").get())
+        dependencies.add("testImplementation", libs.findLibrary("androidx-compose-ui-test-junit4").get())
+        dependencies.add("debugImplementation", libs.findLibrary("androidx-compose-ui-test-manifest").get())
     }
 }
