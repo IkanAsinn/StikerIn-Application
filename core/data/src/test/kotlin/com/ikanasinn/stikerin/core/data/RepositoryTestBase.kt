@@ -23,10 +23,12 @@ import org.junit.rules.TemporaryFolder
 class FakeEncoder : StaticStickerEncoder {
     var result: FitResult = FitResult.Success(ByteArray(2_000) { 7 }, quality = 90)
     var calls = 0
+    var lastBitmap: Bitmap? = null
     /** Runs while "encoding", to simulate other writes happening during the slow step. */
     var duringEncode: () -> Unit = {}
     override fun encode(bitmap: Bitmap, maxBytes: Int): FitResult {
         calls++
+        lastBitmap = bitmap
         duringEncode()
         return result
     }
@@ -34,8 +36,10 @@ class FakeEncoder : StaticStickerEncoder {
 
 class FakeTrayMaker : TrayIconMaker {
     var calls = 0
+    var lastBitmap: Bitmap? = null
     override fun encode(bitmap: Bitmap): ByteArray {
         calls++
+        lastBitmap = bitmap
         return ByteArray(500) { 1 }
     }
 }

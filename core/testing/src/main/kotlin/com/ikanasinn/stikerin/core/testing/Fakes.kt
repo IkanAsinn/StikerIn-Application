@@ -2,13 +2,18 @@ package com.ikanasinn.stikerin.core.testing
 
 import android.graphics.Bitmap
 import com.ikanasinn.stikerin.core.data.repository.AddStickerResult
+import com.ikanasinn.stikerin.core.data.repository.EditableSticker
 import com.ikanasinn.stikerin.core.data.repository.PackRepository
 import com.ikanasinn.stikerin.core.data.repository.StickerRepository
+import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
 import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
 import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.model.Sticker
 import com.ikanasinn.stikerin.core.model.StickerPack
 import com.ikanasinn.stikerin.core.model.StickerSource
+import com.ikanasinn.stikerin.core.segmentation.AlphaMask
+import com.ikanasinn.stikerin.core.segmentation.SegmentationAvailability
+import com.ikanasinn.stikerin.core.segmentation.SubjectSegmenterGateway
 import com.ikanasinn.stikerin.core.whatsapp.AddToWhatsAppAction
 import com.ikanasinn.stikerin.core.whatsapp.PackChecker
 import com.ikanasinn.stikerin.core.whatsapp.PackIssue
@@ -96,6 +101,31 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
         p.copy(stickers = orderedIds.mapIndexed { i, id -> byId.getValue(id).copy(order = i) })
     }
 
+    /** Sources for [getEditable], by sticker id (a sticker without one is "missing"). */
+    val sources = mutableMapOf<String, Bitmap>()
+    val masks = mutableMapOf<String, AlphaMask>()
+    val maskUpdates = mutableListOf<Triple<String, AlphaMask?, Boolean>>()
+    var updateResult: UpdateStickerResult? = null
+    var updateError: Throwable? = null
+
+    override suspend fun getEditable(stickerId: String): EditableSticker? {
+        val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId } ?: return null
+        val source = sources[stickerId] ?: return null
+        return EditableSticker(sticker, source, masks[stickerId]?.copy())
+    }
+
+    override suspend fun updateMask(stickerId: String, mask: AlphaMask?, keepBackground: Boolean): UpdateStickerResult {
+        maskUpdates += Triple(stickerId, mask?.copy(), keepBackground)
+        updateError?.let { throw it }
+        updateResult?.let { return it }
+        if (mask == null) masks.remove(stickerId) else masks[stickerId] = mask.copy()
+        val path = mask?.let { "/fake/mask_$stickerId.png" }
+        editSticker(stickerId) { it.copy(maskPath = path, keepBackground = keepBackground) }
+        val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId }
+            ?: return UpdateStickerResult.NotFound
+        return UpdateStickerResult.Success(sticker)
+    }
+
     private fun editSticker(id: String, transform: (Sticker) -> Sticker) = packs.packs.update { list ->
         list.map { p -> p.copy(stickers = p.stickers.map { if (it.id == id) transform(it) else it }) }
     }
@@ -125,4 +155,35 @@ class FakeWhatsApp : WhatsAppGateway {
 
 class FakePackChecker(var issues: List<PackIssue> = emptyList()) : PackChecker {
     override fun check(pack: PackWithStickers): List<PackIssue> = issues
+}
+
+class FakeSegmenter(
+    var availability: SegmentationAvailability = SegmentationAvailability.Ready,
+) : SubjectSegmenterGateway {
+    /** Returned by [segment]; null simulates a failed segmentation. Defaults to "keep left half". */
+    var result: ((Bitmap) -> AlphaMask?)? = { b ->
+        AlphaMask(b.width, b.height).apply { for (y in 0 until height) for (x in 0 until width / 2) this[x, y] = 255 }
+    }
+    var downloadSucceeds = true
+    val downloadProgress = listOf(0.25f, 1f)
+    var segmentCalls = 0
+    var downloads = 0
+
+    override suspend fun availability(): SegmentationAvailability = availability
+
+    override suspend fun ensureModel(onProgress: (Float?) -> Unit): Boolean = when (availability) {
+        SegmentationAvailability.Ready -> true
+        SegmentationAvailability.Unsupported -> false
+        SegmentationAvailability.NeedsDownload -> {
+            downloads++
+            downloadProgress.forEach(onProgress)
+            if (downloadSucceeds) availability = SegmentationAvailability.Ready
+            downloadSucceeds
+        }
+    }
+
+    override suspend fun segment(bitmap: Bitmap): AlphaMask? {
+        segmentCalls++
+        return result?.invoke(bitmap)
+    }
 }

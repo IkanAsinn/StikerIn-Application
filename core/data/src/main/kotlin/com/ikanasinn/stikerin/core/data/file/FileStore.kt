@@ -5,6 +5,7 @@ import java.io.File
 /**
  * Owns the on-disk layout: `filesDir/packs/<packId>/`.
  * - `src_<stickerId>.png`: editable source (cropped 512x512, lossless)
+ * - `mask_<stickerId>.png`: background-removal mask (alpha channel), absent = keep background
  * - `<stickerId>.webp`: last render, served to WhatsApp
  * - `tray.png`: 96x96 tray icon
  */
@@ -13,6 +14,9 @@ class FileStore(private val rootDir: File) {
 
     fun stickerSourceFile(packId: String, stickerId: String): File =
         File(packDir(packId), "src_${stickerId.requireSafe()}.png")
+
+    fun stickerMaskFile(packId: String, stickerId: String): File =
+        File(packDir(packId), "mask_${stickerId.requireSafe()}.png")
 
     fun stickerWebpFile(packId: String, stickerId: String): File =
         File(packDir(packId), "${stickerId.requireSafe()}.webp")
@@ -36,6 +40,7 @@ class FileStore(private val rootDir: File) {
 
     fun deleteSticker(packId: String, stickerId: String) {
         stickerSourceFile(packId, stickerId).delete()
+        stickerMaskFile(packId, stickerId).delete()
         stickerWebpFile(packId, stickerId).delete()
     }
 

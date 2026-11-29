@@ -14,4 +14,6 @@ data class PackEntity(
     val version: Int,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    /** The sticker the tray icon was made from, so the tray can follow edits to it. */
+    @ColumnInfo(name = "tray_sticker_id") val trayStickerId: String? = null,
 )

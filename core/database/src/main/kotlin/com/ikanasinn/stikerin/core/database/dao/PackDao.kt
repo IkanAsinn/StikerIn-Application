@@ -47,10 +47,16 @@ interface PackDao {
     )
     suspend fun updateInfo(id: String, name: String, author: String, now: Long)
 
-    @Query("UPDATE packs SET tray_icon_path = :path, version = version + 1, updated_at = :now WHERE id = :id")
-    suspend fun setTrayIcon(id: String, path: String, now: Long): Int
+    @Query(
+        "UPDATE packs SET tray_icon_path = :path, tray_sticker_id = :stickerId, version = version + 1, " +
+            "updated_at = :now WHERE id = :id",
+    )
+    suspend fun setTrayIcon(id: String, path: String, stickerId: String?, now: Long): Int
 
     /** Sets the tray icon only if the pack has none; returns the number of rows changed. */
-    @Query("UPDATE packs SET tray_icon_path = :path WHERE id = :id AND tray_icon_path IS NULL")
-    suspend fun setTrayIconIfMissing(id: String, path: String): Int
+    @Query(
+        "UPDATE packs SET tray_icon_path = :path, tray_sticker_id = :stickerId " +
+            "WHERE id = :id AND tray_icon_path IS NULL",
+    )
+    suspend fun setTrayIconIfMissing(id: String, path: String, stickerId: String): Int
 }

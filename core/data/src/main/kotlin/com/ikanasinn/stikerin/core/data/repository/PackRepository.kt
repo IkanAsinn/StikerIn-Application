@@ -1,6 +1,5 @@
 package com.ikanasinn.stikerin.core.data.repository
 
-import android.graphics.BitmapFactory
 import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.file.FileStore
 import com.ikanasinn.stikerin.core.database.dao.PackDao
@@ -77,13 +76,14 @@ class OfflinePackRepository @Inject constructor(
             if (packDao.get(packId) == null) return@withContext false
             val sticker = stickerDao.get(stickerId)?.takeIf { it.packId == packId }
                 ?: return@withContext false
-            val source = fileStore.stickerSourceFile(packId, sticker.id)
-            val bitmap = BitmapFactory.decodeFile(source.path) ?: return@withContext false
-            val png = trayIconMaker.encode(bitmap) ?: return@withContext false
+            val source = StickerBitmaps.loadSource(fileStore, packId, sticker.id) ?: return@withContext false
+            // The tray shows the sticker as rendered: background removed when it has a mask.
+            val image = StickerBitmaps.composite(source, StickerBitmaps.loadMask(sticker.maskPath))
+            val png = trayIconMaker.encode(image) ?: return@withContext false
             val tray = fileStore.trayFile(packId)
             fileStore.writeAtomically(tray, png)
             // Partial update: the decode/encode above is slow, so never write back a stale row.
-            packDao.setTrayIcon(packId, tray.path, clock.now()) > 0
+            packDao.setTrayIcon(packId, tray.path, sticker.id, clock.now()) > 0
         }
 
     override fun getPacksBlocking(): List<PackWithStickers> =

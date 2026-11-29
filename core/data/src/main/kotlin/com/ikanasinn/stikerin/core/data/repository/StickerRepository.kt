@@ -8,6 +8,8 @@ import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
 import com.ikanasinn.stikerin.core.model.Sticker
 import com.ikanasinn.stikerin.core.model.StickerSource
+import com.ikanasinn.stikerin.core.segmentation.AlphaMask
+import com.ikanasinn.stikerin.core.segmentation.MaskBitmaps
 import com.ikanasinn.stikerin.core.webp.FitResult
 import com.ikanasinn.stikerin.core.webp.StaticStickerEncoder
 import com.ikanasinn.stikerin.core.webp.TrayIconMaker
@@ -26,12 +28,37 @@ sealed interface AddStickerResult {
     data class TooLarge(val smallestSize: Int, val limitBytes: Int) : AddStickerResult
 }
 
+/** What the editor needs to edit a sticker non-destructively. */
+class EditableSticker(
+    val sticker: Sticker,
+    /** The cropped 512x512 source, never modified by edits. */
+    val source: Bitmap,
+    /** The saved mask, or null when the sticker has none (background kept). */
+    val mask: AlphaMask?,
+)
+
+sealed interface UpdateStickerResult {
+    data class Success(val sticker: Sticker) : UpdateStickerResult
+    data object NotFound : UpdateStickerResult
+    data class TooLarge(val smallestSize: Int, val limitBytes: Int) : UpdateStickerResult
+}
+
 interface StickerRepository {
     /** Saves [image] (already cropped, ideally 512x512) as a new static sticker. */
     suspend fun addStaticSticker(packId: String, image: Bitmap, emojis: List<String>): AddStickerResult
     suspend fun updateEmojis(stickerId: String, emojis: List<String>)
     suspend fun deleteSticker(stickerId: String)
     suspend fun reorder(packId: String, orderedIds: List<String>)
+
+    /** Loads the source and mask of a sticker for editing; null if it no longer exists. */
+    suspend fun getEditable(stickerId: String): EditableSticker?
+
+    /**
+     * Saves a new background mask and re-renders the WebP. [mask] null removes the mask file;
+     * [keepBackground] records the "Hapus otomatis" toggle (true = off). Bumps the pack version,
+     * and refreshes the tray icon when it was made from this sticker.
+     */
+    suspend fun updateMask(stickerId: String, mask: AlphaMask?, keepBackground: Boolean): UpdateStickerResult
 }
 
 class OfflineStickerRepository @Inject constructor(
@@ -92,7 +119,7 @@ class OfflineStickerRepository @Inject constructor(
                     // First sticker becomes the default tray icon.
                     val tray = fileStore.trayFile(packId)
                     fileStore.writeAtomically(tray, trayPng)
-                    packDao.setTrayIconIfMissing(packId, tray.path)
+                    packDao.setTrayIconIfMissing(packId, tray.path, id)
                 }
                 packDao.bumpVersion(packId, now)
                 AddStickerResult.Success(sticker)
@@ -150,6 +177,49 @@ class OfflineStickerRepository @Inject constructor(
             }
             stickerDao.reorder(orderedIds)
             packDao.bumpVersion(packId, clock.now())
+        }
+    }
+
+    override suspend fun getEditable(stickerId: String): EditableSticker? = withContext(io) {
+        val entity = stickerDao.get(stickerId) ?: return@withContext null
+        val source = StickerBitmaps.loadSource(fileStore, entity.packId, entity.id) ?: return@withContext null
+        EditableSticker(entity.toModel(), source, StickerBitmaps.loadMask(entity.maskPath))
+    }
+
+    override suspend fun updateMask(
+        stickerId: String,
+        mask: AlphaMask?,
+        keepBackground: Boolean,
+    ): UpdateStickerResult = withContext(io) {
+        val entity = stickerDao.get(stickerId) ?: return@withContext UpdateStickerResult.NotFound
+        val packId = entity.packId
+        val source = StickerBitmaps.loadSource(fileStore, packId, stickerId)
+            ?: return@withContext UpdateStickerResult.NotFound
+        val image = StickerBitmaps.composite(source, mask)
+
+        // Encode everything first: a sticker that cannot fit leaves the saved state untouched.
+        val webp = when (val fit = encoder.encode(image)) {
+            is FitResult.Success -> fit.bytes
+            is FitResult.TooLarge -> return@withContext UpdateStickerResult.TooLarge(fit.smallestSize, fit.limitBytes)
+        }
+        val trayPng = if (packDao.get(packId)?.trayStickerId == stickerId) trayIconMaker.encode(image) else null
+        val maskPng = mask?.let(MaskBitmaps::encodePng)
+
+        // Once files start changing, finish the job even if the caller goes away.
+        withContext(NonCancellable) {
+            val maskFile = fileStore.stickerMaskFile(packId, stickerId)
+            if (maskPng != null) fileStore.writeAtomically(maskFile, maskPng)
+            fileStore.writeAtomically(fileStore.stickerWebpFile(packId, stickerId), webp)
+            if (trayPng != null) fileStore.writeAtomically(fileStore.trayFile(packId), trayPng)
+            val maskPath = if (maskPng != null) maskFile.path else null
+            transactions.run {
+                stickerDao.updateMask(stickerId, maskPath, keepBackground)
+                packDao.bumpVersion(packId, clock.now())
+            }
+            if (maskPng == null) maskFile.delete()
+            UpdateStickerResult.Success(
+                entity.toModel().copy(maskPath = maskPath, keepBackground = keepBackground),
+            )
         }
     }
 
