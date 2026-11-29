@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin.core.database"
+    namespace = "com.ikanasinn.stikerin.core.database"
 }
 
 room {

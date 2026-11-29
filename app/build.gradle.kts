@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin"
+    namespace = "com.ikanasinn.stikerin"
 
     defaultConfig {
         // Placeholder package; the sticker provider authority is derived from it.
-        applicationId = "id.stikerin"
+        applicationId = "com.ikanasinn.stikerin"
         versionCode = 1
         versionName = "0.1.0"
     }

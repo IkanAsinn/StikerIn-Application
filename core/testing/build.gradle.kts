@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin.core.testing"
+    namespace = "com.ikanasinn.stikerin.core.testing"
 }
 
 dependencies {

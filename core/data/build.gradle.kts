@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin.core.data"
+    namespace = "com.ikanasinn.stikerin.core.data"
 }
 
 dependencies {

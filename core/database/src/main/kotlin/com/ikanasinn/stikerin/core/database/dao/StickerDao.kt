@@ -1,0 +1,42 @@
+package com.ikanasinn.stikerin.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import com.ikanasinn.stikerin.core.database.entity.StickerEntity
+
+@Dao
+interface StickerDao {
+    @Query("SELECT * FROM stickers WHERE pack_id = :packId ORDER BY sort_order")
+    suspend fun getForPack(packId: String): List<StickerEntity>
+
+    @Query("SELECT * FROM stickers WHERE pack_id = :packId ORDER BY sort_order")
+    fun getForPackBlocking(packId: String): List<StickerEntity>
+
+    @Query("SELECT * FROM stickers WHERE id = :id")
+    suspend fun get(id: String): StickerEntity?
+
+    @Query("SELECT COUNT(*) FROM stickers WHERE pack_id = :packId")
+    suspend fun count(packId: String): Int
+
+    @Query("SELECT COALESCE(MAX(sort_order), -1) FROM stickers WHERE pack_id = :packId")
+    suspend fun maxOrder(packId: String): Int
+
+    @Insert
+    suspend fun insert(sticker: StickerEntity)
+
+    @Query("UPDATE stickers SET emojis_json = :emojisJson WHERE id = :id")
+    suspend fun updateEmojis(id: String, emojisJson: String)
+
+    @Query("UPDATE stickers SET sort_order = :order WHERE id = :id")
+    suspend fun updateOrder(id: String, order: Int)
+
+    @Transaction
+    suspend fun reorder(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { index, id -> updateOrder(id, index) }
+    }
+
+    @Query("DELETE FROM stickers WHERE id = :id")
+    suspend fun delete(id: String)
+}
