@@ -1,10 +1,11 @@
 package com.ikanasinn.stikerin.core.media
 
 import android.graphics.Bitmap
+import java.io.Closeable
 import kotlin.math.roundToInt
 
-/** A GIF or video that frames can be taken from, for trimming, previews and encoding. */
-interface FrameSource {
+/** A GIF or video that frames can be taken from, for trimming, previews and encoding. Close it after use. */
+interface FrameSource : Closeable {
     val width: Int
     val height: Int
     val durationMs: Long
@@ -15,6 +16,8 @@ interface FrameSource {
      * kept, so long clips never need to fit in memory. Equal times may get the same bitmap.
      */
     fun forEachFrame(timesMs: List<Long>, maxSize: Int, action: (index: Int, frame: Bitmap) -> Unit)
+
+    override fun close() {}
 
     /**
      * Frames shown at [startMs], [startMs] + 1000/[fps], ... while before [endMs]. Returns at

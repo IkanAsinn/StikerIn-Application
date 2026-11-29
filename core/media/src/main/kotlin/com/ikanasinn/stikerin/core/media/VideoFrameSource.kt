@@ -2,11 +2,10 @@ package com.ikanasinn.stikerin.core.media
 
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import java.io.Closeable
 import java.io.IOException
 
 /** Frames of a video file, read with [MediaMetadataRetriever]. Close it when done. */
-class VideoFrameSource(path: String) : FrameSource, Closeable {
+class VideoFrameSource(path: String) : FrameSource {
     private val retriever = MediaMetadataRetriever()
 
     override val width: Int

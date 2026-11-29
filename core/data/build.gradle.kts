@@ -13,6 +13,7 @@ dependencies {
     api(project(":core:segmentation"))
     api(project(":core:effects"))
     api(project(":core:fonts"))
+    api(project(":core:media"))
     implementation(project(":core:database"))
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
