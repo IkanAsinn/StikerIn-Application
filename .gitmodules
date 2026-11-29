@@ -1,0 +1,3 @@
+[submodule "core/webp/libwebp"]
+	path = core/webp/libwebp
+	url = https://github.com/webmproject/libwebp.git
