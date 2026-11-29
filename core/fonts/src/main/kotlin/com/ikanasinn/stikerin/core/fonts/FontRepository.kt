@@ -77,6 +77,8 @@ class LocalFontRepository(
     private val indexFile = File(rootDir, INDEX_FILE)
     private val mutex = Mutex()
     private val typefaces = ConcurrentHashMap<String, Typeface>()
+    /** Written under [mutex]; read from any thread by [resolve]. */
+    @Volatile
     private var stored: List<StoredFont> = readIndex()
 
     override val downloadsSupported: Boolean get() = provider.isSupported
@@ -107,13 +109,22 @@ class LocalFontRepository(
         } ?: return@withContext false
         if (!FontFiles.looksLikeFont(bytes)) return@withContext false
         val name = "gf_${family.lowercase().replace(Regex("[^a-z0-9]+"), "_")}.${FontFiles.extension(bytes)}"
-        store(StoredFont(fontId, family, font.category, FontOrigin.Google, name), bytes) != null
+        try {
+            store(StoredFont(fontId, family, font.category, FontOrigin.Google, name), bytes) != null
+        } catch (e: IOException) {
+            false
+        }
     }
 
     override suspend fun import(uri: Uri): ImportFontResult = withContext(io) {
         val resolver = context.contentResolver
-        val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
+        // The name is only cosmetic: an odd or revoked URI must not crash the import.
+        val displayName = try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (e: RuntimeException) {
+            null
         }
         val bytes = try {
             resolver.openInputStream(uri)?.use { input ->
@@ -122,6 +133,8 @@ class LocalFontRepository(
         } catch (e: IOException) {
             null
         } catch (e: SecurityException) {
+            null
+        } catch (e: IllegalArgumentException) {
             null
         } ?: return@withContext ImportFontResult.Failed
         importBytes(displayName, bytes)
@@ -138,13 +151,18 @@ class LocalFontRepository(
             origin = FontOrigin.Imported,
             file = "user_$key.${FontFiles.extension(bytes)}",
         )
-        when (val info = store(entry, bytes)) {
-            null -> ImportFontResult.Invalid
-            else -> ImportFontResult.Success(info)
+        val info = try {
+            store(entry, bytes)
+        } catch (e: IOException) {
+            return@withContext ImportFontResult.Failed
         }
+        if (info == null) ImportFontResult.Invalid else ImportFontResult.Success(info)
     }
 
-    /** Writes the file, checks Android can load it, then records it in the index. */
+    /**
+     * Writes the file, checks Android can load it, then records it in the index. Returns null when
+     * the bytes are not a font Android can load; throws [IOException] when storage fails.
+     */
     private suspend fun store(entry: StoredFont, bytes: ByteArray): FontInfo? = mutex.withLock {
         val file = File(rootDir, entry.file)
         try {
@@ -163,7 +181,7 @@ class LocalFontRepository(
             entry.toInfo()
         } catch (e: IOException) {
             file.delete()
-            null
+            throw e
         }
     }
 

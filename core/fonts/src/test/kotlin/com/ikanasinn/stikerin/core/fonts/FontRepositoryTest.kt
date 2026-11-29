@@ -122,6 +122,32 @@ class FontRepositoryTest {
     }
 
     @Test
+    fun import_overSizeLimit_isRejected_andLeavesNoFile() = runTest {
+        // A real font header followed by padding, one byte over the limit.
+        val big = tmp.newFile("big.ttf").apply {
+            outputStream().use { out ->
+                out.write(fontBytes)
+                out.write(ByteArray(FontFiles.MAX_BYTES + 1 - fontBytes.size))
+            }
+        }
+        val repo = repository()
+
+        assertThat(repo.import(android.net.Uri.fromFile(big))).isEqualTo(ImportFontResult.Invalid)
+
+        assertThat(root.listFiles()!!.filter { it.name.startsWith("user_") }).isEmpty()
+        assertThat(repo.fonts.value.none { it.category == FontCategory.Mine }).isTrue()
+    }
+
+    @Test
+    fun import_storageFailure_isFailed_notInvalid() = runTest {
+        // The font folder cannot be created because a file is in the way.
+        val blocked = tmp.newFile("blocked")
+        val repo = LocalFontRepository(context, blocked, provider, Dispatchers.Unconfined)
+
+        assertThat(repo.importBytes("ok.ttf", fontBytes)).isEqualTo(ImportFontResult.Failed)
+    }
+
+    @Test
     fun fontFiles_helpers() {
         assertThat(FontFiles.looksLikeFont(fontBytes)).isTrue()
         assertThat(FontFiles.extension("OTTO1234567890".toByteArray())).isEqualTo("otf")
