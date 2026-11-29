@@ -11,7 +11,9 @@ import kotlin.math.roundToInt
 
 /**
  * Draws single layers in sticker coordinates. Shared by the final render and the editor's
- * live preview, so both look the same. Thread-safe.
+ * live preview, so both look the same. Safe to use from several threads: the cache is
+ * synchronized, and each cached [PreparedText] is drawn under its own lock, because the
+ * `StaticLayout`s inside reuse internal paint state while drawing.
  */
 class LayerPainter(private val typefaces: TypefaceResolver) {
     private data class TextKey(val layer: Layer.Text, val typeface: Typeface)
@@ -47,7 +49,7 @@ class LayerPainter(private val typefaces: TypefaceResolver) {
         canvas.rotate(layer.rotationDeg)
         canvas.scale(layer.scale, layer.scale)
         when (layer) {
-            is Layer.Text -> prepare(layer).draw(canvas)
+            is Layer.Text -> prepare(layer).let { text -> synchronized(text) { text.draw(canvas) } }
             is Layer.Image -> if (image != null) {
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                     alpha = (layer.opacity.coerceIn(0f, 1f) * 255).roundToInt()
