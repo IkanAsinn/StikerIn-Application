@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pack_title">Detail pack</string>
+    <string name="pack_more">Menu lainnya</string>
+    <string name="pack_rename">Ganti nama</string>
+    <string name="pack_rename_confirm">Simpan</string>
+    <string name="pack_delete">Hapus pack</string>
+    <string name="pack_delete_title">Hapus pack?</string>
+    <string name="pack_delete_message">Pack \"%1$s\" dan semua stikernya akan dihapus dari HP ini.</string>
+    <string name="pack_not_found">Pack tidak ditemukan.</string>
+    <string name="pack_tray">Tray</string>
+    <string name="pack_tray_change">Ganti tray icon</string>
+    <string name="pack_tray_title">Pilih tray icon</string>
+    <string name="pack_tray_hint">Ikon kecil yang tampil di daftar stiker WhatsApp (96×96).</string>
+    <string name="pack_meta">oleh %1$s · %2$s · versi %3$d</string>
+    <string name="pack_type_static">Statis</string>
+    <string name="pack_type_animated">Animasi</string>
+    <string name="pack_progress">%1$d / %2$d stiker</string>
+    <string name="pack_add_sticker">Tambah</string>
+    <string name="pack_add_sticker_description">Tambah stiker</string>
+    <string name="pack_sticker_description">Stiker %1$d, emoji %2$s</string>
+    <string name="pack_hint">Tahan dan geser untuk mengurutkan. Ketuk stiker untuk ganti emoji atau hapus.</string>
+    <string name="pack_add_to_whatsapp">Tambahkan ke WhatsApp</string>
+    <string name="pack_update_in_whatsapp">Perbarui di WhatsApp</string>
+    <string name="pack_sticker_sheet_title">Stiker %1$d</string>
+    <string name="pack_sticker_set_tray">Jadikan tray icon</string>
+    <string name="pack_sticker_delete">Hapus stiker</string>
+    <string name="pack_sticker_delete_title">Hapus stiker?</string>
+    <string name="pack_sticker_delete_message">Stiker ini akan dihapus dari pack.</string>
+
+    <string name="pack_msg_added">Pack ditambahkan ke WhatsApp.</string>
+    <string name="pack_msg_not_added">Pack belum ditambahkan ke WhatsApp.</string>
+    <string name="pack_msg_rejected">WhatsApp menolak pack ini: %1$s</string>
+    <string name="pack_msg_not_installed">WhatsApp belum terpasang atau versinya terlalu lama.</string>
+    <string name="pack_msg_updated">Pack sudah ada di WhatsApp. Perubahan akan dimuat otomatis.</string>
+    <string name="pack_msg_tray_set">Tray icon diganti.</string>
+    <string name="pack_msg_tray_failed">Tray icon gagal dibuat.</string>
+    <string name="pack_msg_launch_failed">WhatsApp tidak bisa dibuka.</string>
+
+    <string name="pack_issues_title">Pack belum siap</string>
+    <string name="pack_issues_ok">Mengerti</string>
+    <string name="issue_invalid_identifier">ID pack tidak valid.</string>
+    <string name="issue_name_missing">Nama pack masih kosong.</string>
+    <string name="issue_name_too_long">Nama pack maksimal %1$d karakter.</string>
+    <string name="issue_author_missing">Nama pembuat masih kosong.</string>
+    <string name="issue_author_too_long">Nama pembuat maksimal %1$d karakter.</string>
+    <string name="issue_tray_missing">Tray icon belum diatur.</string>
+    <string name="issue_tray_too_large">Tray icon terlalu besar (%1$d KB, maksimal %2$d KB).</string>
+    <string name="issue_tray_wrong_size">Tray icon harus 96×96 (sekarang %1$d×%2$d).</string>
+    <string name="issue_too_few">Pack butuh minimal %2$d stiker (sekarang %1$d).</string>
+    <string name="issue_too_many">Pack maksimal %2$d stiker (sekarang %1$d).</string>
+    <string name="issue_file_missing">File stiker %1$d hilang.</string>
+    <string name="issue_sticker_too_large">Stiker %1$d terlalu besar (%2$d KB, maksimal %3$d KB).</string>
+    <string name="issue_sticker_wrong_size">Stiker %1$d harus 512×512 (sekarang %2$d×%3$d).</string>
+    <string name="issue_emoji_count">Stiker %1$d butuh 1–3 emoji (sekarang %2$d).</string>
+    <string name="issue_mixed_types">Stiker %1$d tidak cocok dengan jenis pack (statis dan animasi tidak boleh dicampur).</string>
+    <string name="issue_frame_too_short">Stiker %1$d punya frame %2$d ms (minimal %3$d ms).</string>
+    <string name="issue_animation_too_long">Stiker %1$d berdurasi %2$d ms (maksimal %3$d ms).</string>
+</resources>
