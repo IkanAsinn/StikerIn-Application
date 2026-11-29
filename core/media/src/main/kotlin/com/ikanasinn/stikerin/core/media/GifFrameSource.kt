@@ -13,25 +13,24 @@ class GifFrameSource(private val bytes: ByteArray) : FrameSource {
 
     val frameDurationsMs: List<Int> get() = info.frameDurationsMs
 
-    override fun frames(startMs: Long, endMs: Long, fps: Int, maxSize: Int): List<Bitmap> {
-        val times = sampleTimes(startMs, endMs, fps, durationMs)
-        val out = ArrayList<Bitmap>(times.size)
+    override fun forEachFrame(timesMs: List<Long>, maxSize: Int, action: (index: Int, frame: Bitmap) -> Unit) {
+        if (timesMs.isEmpty()) return
         var next = 0
+        var last: Bitmap? = null
         GifDecoder(bytes).decode { _, frameStart, duration, canvas ->
             val frameEnd = frameStart + duration
             var frame: Bitmap? = null
-            while (next < times.size && times[next] < frameEnd) {
-                if (times[next] >= frameStart) {
-                    frame = frame ?: Bitmap.createBitmap(canvas, width, height, Bitmap.Config.ARGB_8888).scaledToFit(maxSize)
-                    out += frame
-                }
+            while (next < timesMs.size && timesMs[next] < frameEnd) {
+                frame = frame ?: Bitmap.createBitmap(canvas, width, height, Bitmap.Config.ARGB_8888).scaledToFit(maxSize)
+                action(next, frame)
                 next++
             }
-            next < times.size
+            if (frame != null) last = frame
+            next < timesMs.size
         }
-        // Times past the last frame (rounding) repeat it.
-        while (out.size < times.size && out.isNotEmpty()) out += out.last()
-        return out
+        // Times past the end (rounding) repeat the last frame shown.
+        val tail = last ?: return
+        while (next < timesMs.size) action(next++, tail)
     }
 
     companion object {

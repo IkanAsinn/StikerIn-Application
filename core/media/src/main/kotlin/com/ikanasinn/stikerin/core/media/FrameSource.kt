@@ -10,18 +10,35 @@ interface FrameSource {
     val durationMs: Long
 
     /**
-     * Frames shown at [startMs], [startMs] + 1000/[fps], ... while before [endMs], each scaled
-     * to fit inside [maxSize] x [maxSize] (aspect ratio kept). Returns at least one frame.
+     * Calls [action] with the frame shown at each of [timesMs] (ascending), scaled to fit inside
+     * [maxSize] x [maxSize] (aspect ratio kept). Frames are handed over one at a time and not
+     * kept, so long clips never need to fit in memory. Equal times may get the same bitmap.
      */
-    fun frames(startMs: Long, endMs: Long, fps: Int, maxSize: Int): List<Bitmap>
+    fun forEachFrame(timesMs: List<Long>, maxSize: Int, action: (index: Int, frame: Bitmap) -> Unit)
+
+    /**
+     * Frames shown at [startMs], [startMs] + 1000/[fps], ... while before [endMs]. Returns at
+     * least one frame. Keeps them all: for previews, not for full-size encoding.
+     */
+    fun frames(startMs: Long, endMs: Long, fps: Int, maxSize: Int): List<Bitmap> {
+        val out = ArrayList<Bitmap>()
+        forEachFrame(sampleTimes(startMs, endMs, fps, durationMs), maxSize) { _, frame -> out += frame }
+        return out
+    }
 
     /** The frame shown at [timeMs], scaled to fit inside [maxSize]. */
-    fun frameAt(timeMs: Long, maxSize: Int): Bitmap = frames(timeMs, timeMs + 1, 1000, maxSize).first()
+    fun frameAt(timeMs: Long, maxSize: Int): Bitmap {
+        var frame: Bitmap? = null
+        forEachFrame(listOf(timeMs.coerceIn(0, maxOf(0, durationMs - 1))), maxSize) { _, f -> frame = f }
+        return checkNotNull(frame) { "No frame at $timeMs ms" }
+    }
 
     /** [count] frames spread evenly over the whole source, for a timeline strip. */
     fun thumbnails(count: Int, maxSize: Int): List<Bitmap> {
         require(count > 0) { "count must be positive" }
-        return List(count) { i -> frameAt(durationMs * i / count, maxSize) }
+        val out = ArrayList<Bitmap>(count)
+        forEachFrame(List(count) { i -> durationMs * i / count }, maxSize) { _, f -> out += f }
+        return out
     }
 }
 

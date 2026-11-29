@@ -35,14 +35,16 @@ class VideoFrameSource(path: String) : FrameSource, Closeable {
         }
     }
 
-    override fun frames(startMs: Long, endMs: Long, fps: Int, maxSize: Int): List<Bitmap> {
+    override fun forEachFrame(timesMs: List<Long>, maxSize: Int, action: (index: Int, frame: Bitmap) -> Unit) {
         val (w, h) = fitSize(width, height, maxSize)
         var last: Bitmap? = null
-        return sampleTimes(startMs, endMs, fps, durationMs).map { ms ->
+        timesMs.forEachIndexed { index, ms ->
             // CLOSEST decodes the exact frame instead of the nearest key frame.
             val frame = retriever.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, w, h)
-            (frame?.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
-                ?: last ?: throw IOException("Cannot read frame at $ms ms")).also { last = it }
+                ?.let { if (it.config == Bitmap.Config.ARGB_8888) it else it.copy(Bitmap.Config.ARGB_8888, false) }
+                ?: last ?: throw IOException("Cannot read frame at $ms ms")
+            last = frame
+            action(index, frame)
         }
     }
 
