@@ -1,5 +1,6 @@
 package com.ikanasinn.stikerin.feature.picker
 
+import com.ikanasinn.stikerin.core.model.CropState
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle

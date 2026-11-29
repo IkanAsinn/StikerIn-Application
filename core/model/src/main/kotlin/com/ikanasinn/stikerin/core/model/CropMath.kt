@@ -1,4 +1,6 @@
-package com.ikanasinn.stikerin.feature.picker
+package com.ikanasinn.stikerin.core.model
+
+import kotlinx.serialization.Serializable
 
 import kotlin.math.max
 import kotlin.math.min
@@ -8,6 +10,7 @@ import kotlin.math.min
  * [zoom] is relative to "fill" (1 = shorter side fills the square). [offsetX]/[offsetY] are the
  * image center relative to the square's center, in square widths.
  */
+@Serializable
 data class CropState(
     val zoom: Float = 1f,
     val offsetX: Float = 0f,
