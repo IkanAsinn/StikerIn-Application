@@ -10,6 +10,7 @@ import com.ikanasinn.stikerin.core.data.di.DefaultDispatcher
 import com.ikanasinn.stikerin.core.data.render.LayerImage
 import com.ikanasinn.stikerin.core.data.render.LayerPainter
 import com.ikanasinn.stikerin.core.data.render.StickerRenderer
+import com.ikanasinn.stikerin.core.data.repository.AnimatedTiming
 import com.ikanasinn.stikerin.core.data.repository.PackRepository
 import com.ikanasinn.stikerin.core.data.repository.StickerEdit
 import com.ikanasinn.stikerin.core.data.repository.StickerRepository
@@ -23,12 +24,15 @@ import com.ikanasinn.stikerin.core.fonts.ImportFontResult
 import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.model.QualityEffect
 import com.ikanasinn.stikerin.core.model.Shadow
+import com.ikanasinn.stikerin.core.model.StickerSource
 import com.ikanasinn.stikerin.core.model.Stroke
 import com.ikanasinn.stikerin.core.model.TextAlign
 import com.ikanasinn.stikerin.core.model.TextBackground
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
 import com.ikanasinn.stikerin.core.segmentation.SegmentationAvailability
 import com.ikanasinn.stikerin.core.segmentation.SubjectSegmenterGateway
+import com.ikanasinn.stikerin.feature.editor.animation.AnimationPreviewer
+import com.ikanasinn.stikerin.feature.editor.animation.TrimMath
 import com.ikanasinn.stikerin.feature.editor.canvas.LayerGeometry
 import com.ikanasinn.stikerin.feature.editor.canvas.LocalRect
 import com.ikanasinn.stikerin.feature.editor.image.LayerImageLoader
@@ -40,6 +44,7 @@ import com.ikanasinn.stikerin.feature.editor.mask.MaskPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +66,8 @@ private data class Snapshot(
     val layers: List<Layer>,
     val images: Map<String, EditorImage>,
     val effect: QualityEffect?,
+    /** Trim and fps of an animated sticker; null for a static one. */
+    val timing: AnimatedTiming? = null,
 )
 
 /** What a stroke paints on. */
@@ -78,6 +85,7 @@ class EditorViewModel @Inject constructor(
     private val fontRepository: FontRepository,
     private val renderer: StickerRenderer,
     private val imageLoader: LayerImageLoader,
+    private val animationPreviewer: AnimationPreviewer,
     @DefaultDispatcher private val renderDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -115,6 +123,14 @@ class EditorViewModel @Inject constructor(
     private var gestureLayerId: String? = null
 
     private val previewRequests = MutableStateFlow(0L)
+    private val estimateRequests = MutableStateFlow(0L)
+
+    /** The animated source as saved (path and crop never change in the editor). */
+    private var animatedSource: StickerSource.Animated? = null
+    private var playback: Job? = null
+
+    /** The timing whose frames are playing. */
+    private var playingTiming: AnimatedTiming? = null
 
     init {
         viewModelScope.launch { load() }
@@ -142,6 +158,13 @@ class EditorViewModel @Inject constructor(
                 renderPreview()
             }
         }
+        viewModelScope.launch {
+            estimateRequests.collectLatest { request ->
+                if (request == 0L) return@collectLatest
+                delay(ESTIMATE_DEBOUNCE_MS)
+                estimateSize()
+            }
+        }
     }
 
     private suspend fun load() {
@@ -155,7 +178,10 @@ class EditorViewModel @Inject constructor(
             ?: AlphaMask.opaque(source.width, source.height)
         val sticker = editable.sticker
         val images = editable.images.mapValues { EditorImage(it.value.bitmap, it.value.mask) }
-        val snapshot = Snapshot(mask, !sticker.keepBackground, sticker.layers, images, sticker.effect)
+        val animated = sticker.source as? StickerSource.Animated
+        animatedSource = animated
+        val timing = animated?.let { AnimatedTiming(it.trimStartMs, it.trimEndMs, it.fps) }
+        val snapshot = Snapshot(mask, !sticker.keepBackground && animated == null, sticker.layers, images, sticker.effect, timing)
         saved = snapshot
         snapshot.effect?.let { keepTextSharp = it.keepTextSharp }
         val unsupported = segmenter.availability() == SegmentationAvailability.Unsupported
@@ -169,15 +195,22 @@ class EditorViewModel @Inject constructor(
                 images = snapshot.images,
                 effect = snapshot.effect,
                 autoStatus = if (unsupported) AutoRemoveStatus.Unsupported else AutoRemoveStatus.Idle,
+                timing = timing,
+                tab = if (animated != null) EditorTab.Animation else it.tab,
+                animation = animated?.let { _ -> AnimationUi(durationMs = maxOf(timing!!.trimEndMs, 1)) },
             )
         }
         requestPreview()
+        if (animated != null) {
+            loadAnimation(animated)
+            return
+        }
         // A sticker fresh from the picker gets its background removed right away.
         if (autoRemoveOnOpen && editable.mask == null && !unsupported) runAutoRemove()
     }
 
     private fun EditorUiState.snapshot(): Snapshot? =
-        mask?.let { Snapshot(it, autoRemove, layers, images, effect) }
+        mask?.let { Snapshot(it, autoRemove, layers, images, effect, timing) }
 
     /** Replaces the editor state, recording the old one for undo (once per [coalesce] key). */
     private fun applyChange(next: Snapshot, coalesce: Any? = null) {
@@ -202,6 +235,7 @@ class EditorViewModel @Inject constructor(
                 layers = snapshot.layers,
                 images = snapshot.images,
                 effect = snapshot.effect,
+                timing = snapshot.timing,
                 selectedLayerId = state.selectedLayerId?.takeIf { id -> snapshot.layers.any { it.id == id } },
                 maskRevision = state.maskRevision + 1,
                 canUndo = history.canUndo,
@@ -210,6 +244,11 @@ class EditorViewModel @Inject constructor(
             )
         }
         requestPreview()
+        if (snapshot.timing != null) {
+            // Frames of another trim or fps would play the wrong clip.
+            if (snapshot.timing != playingTiming) stopPlayback()
+            requestEstimate()
+        }
     }
 
     private fun editLayers(coalesce: Any? = null, transform: (Snapshot) -> Snapshot) {
@@ -222,7 +261,7 @@ class EditorViewModel @Inject constructor(
     // region Tabs and selection
 
     fun selectTab(tab: EditorTab) {
-        if (!tab.available) return
+        if (!_uiState.value.isTabEnabled(tab)) return
         _uiState.update { state ->
             val keep = when (tab) {
                 EditorTab.Text -> state.selectedLayer is Layer.Text
@@ -598,6 +637,105 @@ class EditorViewModel @Inject constructor(
 
     // endregion
 
+    // region Animation
+
+    private fun loadAnimation(source: StickerSource.Animated) {
+        viewModelScope.launch {
+            val loaded = runCatchingNonFatal {
+                withContext(renderDispatcher) {
+                    animationPreviewer.durationMs(source) to animationPreviewer.thumbnails(source, THUMBNAIL_COUNT)
+                }
+            }
+            if (loaded != null) {
+                val (duration, thumbnails) = loaded
+                _uiState.update { state ->
+                    state.copy(animation = state.animation?.copy(durationMs = maxOf(duration, 1), thumbnails = thumbnails))
+                }
+            }
+        }
+        requestEstimate()
+    }
+
+    fun editAnimation(edit: AnimationEdit) {
+        val state = _uiState.value
+        val timing = state.timing ?: return
+        val duration = state.animation?.durationMs ?: return
+        when (edit) {
+            is AnimationEdit.Trim -> {
+                val (start, end) = TrimMath.adjust(edit.startMs, edit.endMs, timing.trimStartMs, duration)
+                if (start == timing.trimStartMs && end == timing.trimEndMs) return
+                editLayers(coalesce = AnimationEdit.Trim::class) { s -> s.copy(timing = timing.copy(trimStartMs = start, trimEndMs = end)) }
+            }
+            is AnimationEdit.Fps -> {
+                if (edit.fps == timing.fps || edit.fps !in StickerSource.Animated.FPS_CHOICES) return
+                editLayers { s -> s.copy(timing = timing.copy(fps = edit.fps)) }
+            }
+        }
+    }
+
+    private fun requestEstimate() {
+        if (_uiState.value.timing == null) return
+        _uiState.update { it.copy(animation = it.animation?.copy(estimateBytes = null)) }
+        estimateRequests.value++
+    }
+
+    private suspend fun estimateSize() {
+        val state = _uiState.value
+        val source = state.timing?.let { t -> animatedSource?.withTiming(t.trimStartMs, t.trimEndMs, t.fps) } ?: return
+        val images = state.images.mapValues { LayerImage(it.value.bitmap, it.value.mask?.copy()) }
+        val bytes = runCatchingNonFatal {
+            withContext(renderDispatcher) { animationPreviewer.estimateBytes(source, state.layers, images, state.effect) }
+        } ?: return
+        _uiState.update { it.copy(animation = it.animation?.copy(estimateBytes = bytes)) }
+    }
+
+    /** Plays the trimmed clip on the canvas, or stops it. */
+    fun togglePlayback() {
+        if (playback != null) {
+            stopPlayback()
+            return
+        }
+        val timing = _uiState.value.timing ?: return
+        val source = animatedSource?.withTiming(timing.trimStartMs, timing.trimEndMs, timing.fps) ?: return
+        playingTiming = timing
+        _uiState.update { it.copy(animation = it.animation?.copy(playing = true, preparing = true)) }
+        playback = viewModelScope.launch {
+            val frames = runCatchingNonFatal { withContext(renderDispatcher) { animationPreviewer.frames(source, MAX_PLAYBACK_FRAMES) } }
+            if (frames.isNullOrEmpty()) {
+                stopPlayback()
+                return@launch
+            }
+            _uiState.update { it.copy(animation = it.animation?.copy(preparing = false)) }
+            // Sparser frames for long clips are shown longer, so the clip keeps its real speed.
+            val frameMs = maxOf(1L, (timing.trimEndMs - timing.trimStartMs) / frames.size)
+            var index = 0
+            while (true) {
+                _uiState.update { it.copy(playbackFrame = frames[index]) }
+                delay(frameMs)
+                index = (index + 1) % frames.size
+            }
+        }
+    }
+
+    private fun stopPlayback() {
+        playback?.cancel()
+        playback = null
+        playingTiming = null
+        _uiState.update { it.copy(playbackFrame = null, animation = it.animation?.copy(playing = false, preparing = false)) }
+    }
+
+    private suspend fun <T> runCatchingNonFatal(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
+    }
+
+    // endregion
+
     // region Background removal (base image)
 
     fun setAutoRemove(enabled: Boolean) {
@@ -777,6 +915,7 @@ class EditorViewModel @Inject constructor(
                     layers = snapshot.layers,
                     images = snapshot.images.mapValues { LayerImage(it.value.bitmap, it.value.mask) },
                     effect = snapshot.effect,
+                    timing = snapshot.timing,
                 )
                 when (val result = stickerRepository.updateSticker(stickerId, edit)) {
                     is UpdateStickerResult.Success -> null
@@ -848,6 +987,9 @@ class EditorViewModel @Inject constructor(
         /** Touch tolerance around layers, in sticker px. */
         private const val HIT_SLOP = 12f
         private const val PREVIEW_DEBOUNCE_MS = 80L
+        private const val ESTIMATE_DEBOUNCE_MS = 400L
+        private const val THUMBNAIL_COUNT = 8
+        private const val MAX_PLAYBACK_FRAMES = 60
         private val DEFAULT_SHADOW = Shadow(colorArgb = 0x99000000.toInt(), dx = 3f, dy = 4f, blur = 6f)
     }
 }
