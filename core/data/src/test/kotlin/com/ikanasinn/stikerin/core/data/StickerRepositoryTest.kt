@@ -192,7 +192,7 @@ class StickerRepositoryTest : RepositoryTestBase() {
     }
 
     private fun repositoryWith(runner: TransactionRunner) = OfflineStickerRepository(
-        db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, runner, io, clock,
+        db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, animated, runner, io, clock,
     )
 
     @Test

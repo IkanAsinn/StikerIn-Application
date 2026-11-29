@@ -182,7 +182,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
     fun updateMask_failedCommit_keepsOldFilesAndRow() = runTest(dispatcher) {
         val sticker = newSticker()
         val failing = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, animated,
             object : TransactionRunner {
                 override suspend fun <T> run(block: suspend () -> T): T = throw IOException("disk full")
             },
@@ -206,7 +206,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val sticker = newSticker()
         val dir = File(sticker.renderedPath!!).parentFile!!
         val racing = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, animated,
             object : TransactionRunner {
                 val real = RoomTransactionRunner(db)
                 override suspend fun <T> run(block: suspend () -> T): T {

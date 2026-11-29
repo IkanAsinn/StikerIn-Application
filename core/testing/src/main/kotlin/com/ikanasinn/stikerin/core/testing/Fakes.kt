@@ -17,6 +17,7 @@ import com.ikanasinn.stikerin.core.fonts.FontInfo
 import com.ikanasinn.stikerin.core.fonts.FontOrigin
 import com.ikanasinn.stikerin.core.fonts.FontRepository
 import com.ikanasinn.stikerin.core.fonts.ImportFontResult
+import com.ikanasinn.stikerin.core.model.CropState
 import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.model.Sticker
 import com.ikanasinn.stikerin.core.model.StickerPack
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import java.io.File
 
 fun testPack(id: String = "p1", name: String = "Kucing Kos", version: Int = 1) = StickerPack(
     id = id, name = name, author = "Saya", isAnimated = false, trayIconPath = "/tray.png", version = version,
@@ -61,8 +63,8 @@ class FakePackRepository(initial: List<PackWithStickers> = emptyList()) : PackRe
     override fun observePacks(): Flow<List<PackWithStickers>> = packs
     override fun observePack(id: String): Flow<PackWithStickers?> = packs.map { list -> list.find { it.pack.id == id } }
 
-    override suspend fun createPack(name: String, author: String): StickerPack {
-        val pack = StickerPack("new-${nextId++}", name, author, false, null, 1)
+    override suspend fun createPack(name: String, author: String, isAnimated: Boolean): StickerPack {
+        val pack = StickerPack("new-${nextId++}", name, author, isAnimated, null, 1)
         packs.update { it + PackWithStickers(pack, emptyList()) }
         return pack
     }
@@ -96,6 +98,31 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
         addError?.let { throw it }
         addResult?.let { return it }
         val sticker = testSticker("s${added.size}", packId, emojis = emojis)
+        packs.edit(packId) { it.copy(stickers = it.stickers + sticker) }
+        return AddStickerResult.Success(sticker)
+    }
+
+    /** Animated additions: pack id, file, isGif, crop. */
+    val addedAnimated = mutableListOf<AnimatedAddition>()
+
+    data class AnimatedAddition(val packId: String, val file: File, val isGif: Boolean, val crop: CropState, val emojis: List<String>)
+
+    override suspend fun addAnimatedSticker(
+        packId: String,
+        file: File,
+        isGif: Boolean,
+        crop: CropState,
+        emojis: List<String>,
+    ): AddStickerResult {
+        addedAnimated += AnimatedAddition(packId, file, isGif, crop, emojis)
+        addError?.let { throw it }
+        addResult?.let { return it }
+        val source = if (isGif) {
+            StickerSource.Gif(file.path, 0, 4_000, crop = crop)
+        } else {
+            StickerSource.Video(file.path, 0, 4_000, crop = crop)
+        }
+        val sticker = testSticker("a${addedAnimated.size}", packId, emojis = emojis).copy(source = source)
         packs.edit(packId) { it.copy(stickers = it.stickers + sticker) }
         return AddStickerResult.Success(sticker)
     }
@@ -140,6 +167,7 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
             edit.layers,
             edit.images.mapValues { LayerImage(it.value.bitmap, it.value.mask?.copy()) },
             edit.effect,
+            edit.timing,
         )
         updateGate?.await()
         updateError?.let { throw it }
@@ -148,7 +176,11 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
         images[stickerId] = edit.images
         val path = mask?.let { "/fake/mask_$stickerId.png" }
         editSticker(stickerId) {
-            it.copy(maskPath = path, keepBackground = edit.keepBackground, layers = edit.layers, effect = edit.effect)
+            val source = when (val src = it.source) {
+                is StickerSource.Animated -> edit.timing?.let { t -> src.withTiming(t.trimStartMs, t.trimEndMs, t.fps) } ?: src
+                else -> src
+            }
+            it.copy(source = source, maskPath = path, keepBackground = edit.keepBackground, layers = edit.layers, effect = edit.effect)
         }
         val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId }
             ?: return UpdateStickerResult.NotFound

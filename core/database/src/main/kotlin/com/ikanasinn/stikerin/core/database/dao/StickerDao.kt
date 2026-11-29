@@ -31,11 +31,12 @@ interface StickerDao {
 
     /** Returns the number of rows changed: 0 when the sticker was deleted meanwhile. */
     @Query(
-        "UPDATE stickers SET mask_path = :maskPath, keep_background = :keepBackground, " +
+        "UPDATE stickers SET source_json = :sourceJson, mask_path = :maskPath, keep_background = :keepBackground, " +
             "layers_json = :layersJson, effect_json = :effectJson, rendered_path = :renderedPath WHERE id = :id",
     )
     suspend fun updateContent(
         id: String,
+        sourceJson: String,
         maskPath: String?,
         keepBackground: Boolean,
         layersJson: String,

@@ -5,7 +5,8 @@ import java.util.UUID
 
 /**
  * Owns the on-disk layout: `filesDir/packs/<packId>/`.
- * - `src_<stickerId>.png`: editable source (cropped 512x512, lossless)
+ * - `src_<stickerId>.png`: editable source of a static sticker (cropped 512x512, lossless)
+ * - `anim_<stickerId>.gif|.video`: original GIF or video of an animated sticker
  * - `mask_<stickerId>[_<rev>].png`: background-removal mask (alpha channel), absent = keep background
  * - `<stickerId>[_<rev>].webp`: last render, served to WhatsApp
  * - `tray[_<rev>].png`: 96x96 tray icon
@@ -21,6 +22,10 @@ class FileStore(private val rootDir: File) {
 
     fun stickerSourceFile(packId: String, stickerId: String): File =
         File(packDir(packId), "src_${stickerId.requireSafe()}.png")
+
+    /** The original file of an animated sticker; [isGif] picks `.gif`, otherwise `.video`. */
+    fun animatedSourceFile(packId: String, stickerId: String, isGif: Boolean): File =
+        File(packDir(packId), "anim_${stickerId.requireSafe()}.${if (isGif) "gif" else "video"}")
 
     fun stickerMaskFile(packId: String, stickerId: String, revision: String? = null): File =
         File(packDir(packId), "mask_${stickerId.requireSafe()}${revision.suffix()}.png")
@@ -72,6 +77,8 @@ class FileStore(private val rootDir: File) {
 
     fun deleteSticker(packId: String, stickerId: String) {
         stickerSourceFile(packId, stickerId).delete()
+        animatedSourceFile(packId, stickerId, isGif = true).delete()
+        animatedSourceFile(packId, stickerId, isGif = false).delete()
         val id = stickerId.requireSafe()
         packDir(packId).listFiles()?.forEach { file ->
             val name = file.name

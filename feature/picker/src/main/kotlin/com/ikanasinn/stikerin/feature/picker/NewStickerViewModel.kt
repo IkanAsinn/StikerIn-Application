@@ -173,6 +173,7 @@ class NewStickerViewModel @Inject constructor(
                     AddStickerResult.PackNotFound -> NewStickerError.PackMissing
                     AddStickerResult.WrongPackType -> NewStickerError.WrongPackType
                     is AddStickerResult.TooLarge -> NewStickerError.TooLarge(result.smallestSize, result.limitBytes)
+                    AddStickerResult.UnreadableSource -> NewStickerError.Decode
                 }
             } catch (e: CancellationException) {
                 throw e
