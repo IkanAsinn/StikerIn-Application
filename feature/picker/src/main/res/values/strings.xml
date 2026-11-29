@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_title">Stiker baru</string>
+    <string name="picker_crop_hint">Cubit untuk zoom, geser untuk mengatur posisi. Area kotak-kotak akan transparan.</string>
+    <string name="picker_crop_area">Area potong 512×512</string>
+    <string name="picker_fit">Pas</string>
+    <string name="picker_fill">Penuh</string>
+    <string name="picker_change_photo">Ganti foto</string>
+    <string name="picker_save">Simpan ke pack</string>
+    <string name="picker_choose_pack_title">Simpan ke pack</string>
+    <string name="picker_pack_count">%1$d / %2$d stiker</string>
+    <string name="picker_new_pack">Buat pack baru</string>
+    <string name="picker_new_pack_title">Pack baru</string>
+    <string name="picker_new_pack_confirm">Buat dan simpan</string>
+    <string name="picker_error_decode">Foto tidak bisa dibuka. Coba foto lain.</string>
+    <string name="picker_error_too_large">Stiker masih %1$d KB setelah dikompres (maksimal %2$d KB).</string>
+    <string name="picker_error_pack_full">Pack sudah berisi 30 stiker.</string>
+    <string name="picker_error_pack_missing">Pack tidak ditemukan.</string>
+    <string name="picker_error_wrong_type">Pack animasi tidak bisa diisi stiker statis.</string>
+</resources>
