@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,53 +27,97 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.ikanasinn.stikerin.core.data.render.LayerPainter
 import com.ikanasinn.stikerin.core.designsystem.theme.StikerinTheme
+import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
 import com.ikanasinn.stikerin.core.segmentation.MaskBitmaps
+import com.ikanasinn.stikerin.feature.editor.EditorImage
 import com.ikanasinn.stikerin.feature.editor.PreviewBackground
 import com.ikanasinn.stikerin.feature.editor.mask.MaskPoint
 import kotlin.math.max
 import kotlin.math.min
 
+/** What one finger does on the canvas. Two fingers always zoom/pan the canvas unless a layer is grabbed. */
+enum class CanvasMode {
+    /** Paint the mask (Mask tab, or an image layer's mask). */
+    Brush,
+
+    /** Grab, move, pinch and rotate layers (Teks and Gambar tabs). */
+    Layers,
+
+    /** Look only (Efek tab). */
+    View,
+}
+
+/** Everything the canvas draws. */
+class CanvasContent(
+    val source: Bitmap,
+    val mask: AlphaMask,
+    val maskRevision: Long,
+    val layers: List<Layer>,
+    val images: Map<String, EditorImage>,
+    /** The image layer whose mask is being painted (its pixels change without a new instance). */
+    val liveImageId: String?,
+    val selectedLayer: Layer?,
+    val selectedBounds: LocalRect?,
+    /** When set (an effect is on), drawn instead of the live composition. */
+    val effectPreview: Bitmap?,
+    val painter: LayerPainter,
+)
+
+class CanvasCallbacks(
+    val onStrokeStart: (MaskPoint) -> Unit = {},
+    val onStrokeMove: (MaskPoint) -> Unit = {},
+    val onStrokeEnd: () -> Unit = {},
+    val onStrokeCancel: () -> Unit = {},
+    /** Returns true when a layer was grabbed at the point. */
+    val onLayerGestureStart: (MaskPoint) -> Boolean = { false },
+    val onLayerTransform: (dx: Float, dy: Float, zoom: Float, rotationDeg: Float) -> Unit = { _, _, _, _ -> },
+    val onLayerGestureEnd: () -> Unit = {},
+)
+
 /**
- * The sticker preview: [source] shown through [mask] over the chosen [background].
- * One finger paints (strokes are reported in mask pixels), two fingers zoom and pan.
+ * The sticker preview over the chosen [background]. Points are reported in sticker pixels.
+ * Layers are drawn with the same [LayerPainter] as the final render.
  */
 @Composable
 fun StickerCanvas(
-    source: Bitmap,
-    mask: AlphaMask,
-    maskRevision: Long,
+    content: CanvasContent,
     background: PreviewBackground,
+    mode: CanvasMode,
     brushRadius: Float,
     enabled: Boolean,
     contentDescription: String,
-    onStrokeStart: (MaskPoint) -> Unit,
-    onStrokeMove: (MaskPoint) -> Unit,
-    onStrokeEnd: () -> Unit,
-    onStrokeCancel: () -> Unit,
+    callbacks: CanvasCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val extra = StikerinTheme.extraColors
     val outside = StikerinTheme.extraColors.checkerDark.copy(alpha = 0.35f)
+    val selectionColor = StikerinTheme.extraColors.checkerDark
     // Survive rotation; CanvasGeometry clamps a pan that no longer fits the new size.
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var pan by rememberSaveable(stateSaver = OffsetSaver) { mutableStateOf(Offset.Zero) }
     var cursor by remember { mutableStateOf<Offset?>(null) }
+    val mask = content.mask
     val maskBitmap = remember(mask.width, mask.height) {
         Bitmap.createBitmap(mask.width, mask.height, Bitmap.Config.ALPHA_8)
     }
     val paints = remember { CanvasPaints() }
-    val current by rememberUpdatedState(Callbacks(enabled, onStrokeStart, onStrokeMove, onStrokeEnd, onStrokeCancel))
+    val maskedImages = remember { MaskedImageCache() }
+    val current by rememberUpdatedState(GestureState(enabled, mode, callbacks))
     val size = mask.width
 
     Canvas(
@@ -82,42 +127,49 @@ fun StickerCanvas(
             .pointerInput(size) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = current
                     val geometry = CanvasGeometry(this.size.width.toFloat(), this.size.height.toFloat(), size, zoom, pan)
-                    var drawing = current.enabled
+                    var drawing = start.enabled && start.mode == CanvasMode.Brush
+                    val grabbed = start.enabled && start.mode == CanvasMode.Layers &&
+                        start.callbacks.onLayerGestureStart(geometry.toMask(down.position))
                     var transforming = false
                     if (drawing) {
                         cursor = down.position
-                        current.onStart(geometry.toMask(down.position))
+                        start.callbacks.onStrokeStart(geometry.toMask(down.position))
                     }
                     down.consume()
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressed = event.changes.count { it.pressed }
                         if (pressed == 0) break
-                        if (pressed >= 2) {
-                            if (drawing) {
-                                drawing = false
-                                cursor = null
-                                current.onCancel()
+                        when {
+                            grabbed -> {
+                                // Pan in sticker pixels; zoom and rotation apply to the layer.
+                                val move = event.calculatePan() / geometry.scale
+                                start.callbacks.onLayerTransform(move.x, move.y, event.calculateZoom(), event.calculateRotation())
                             }
-                            transforming = true
-                            val g = CanvasGeometry(this.size.width.toFloat(), this.size.height.toFloat(), size, zoom, pan)
-                            val newZoom = (zoom * event.calculateZoom()).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                            val centroid = event.calculateCentroid(useCurrent = true)
-                            val factor = newZoom / zoom
-                            // Keep the point under the fingers fixed while zooming.
-                            val fromCenter = centroid - g.center
-                            val newPan = fromCenter - (fromCenter - g.pan) * factor + event.calculatePan()
-                            zoom = newZoom
-                            pan = g.clampPan(newPan, newZoom)
-                        } else if (drawing && !transforming) {
-                            val change = event.changes.first { it.pressed }
-                            cursor = change.position
-                            current.onMove(geometry.toMask(change.position))
+                            pressed >= 2 -> {
+                                if (drawing) {
+                                    drawing = false
+                                    cursor = null
+                                    start.callbacks.onStrokeCancel()
+                                }
+                                transforming = true
+                                zoomCanvas(event, this.size, size, zoom, pan) { z, p ->
+                                    zoom = z
+                                    pan = p
+                                }
+                            }
+                            drawing && !transforming -> {
+                                val change = event.changes.first { it.pressed }
+                                cursor = change.position
+                                start.callbacks.onStrokeMove(geometry.toMask(change.position))
+                            }
                         }
                         event.changes.forEach { it.consume() }
                     }
-                    if (drawing) current.onEnd()
+                    if (drawing) start.callbacks.onStrokeEnd()
+                    if (grabbed) start.callbacks.onLayerGestureEnd()
                     cursor = null
                 }
             },
@@ -133,15 +185,46 @@ fun StickerCanvas(
                 PreviewBackground.Black -> drawRect(Color.Black)
             }
         }
-        // Read the revision so every brush edit redraws, then refresh the ALPHA_8 view.
-        if (maskRevision >= 0) MaskBitmaps.copyInto(mask, maskBitmap)
+        val rect = RectF(dst.left, dst.top, dst.right, dst.bottom)
+        val preview = content.effectPreview
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            val rect = RectF(dst.left, dst.top, dst.right, dst.bottom)
+            if (preview != null) {
+                native.drawBitmap(preview, null, rect, paints.image)
+                return@drawIntoCanvas
+            }
+            // Read the revision so every brush edit redraws, then refresh the ALPHA_8 view.
+            if (content.maskRevision >= 0) MaskBitmaps.copyInto(mask, maskBitmap)
             val layer = native.saveLayer(rect, null)
-            native.drawBitmap(source, Rect(0, 0, source.width, source.height), rect, paints.image)
+            native.drawBitmap(content.source, Rect(0, 0, content.source.width, content.source.height), rect, paints.image)
             native.drawBitmap(maskBitmap, Rect(0, 0, size, size), rect, paints.maskIn)
             native.restoreToCount(layer)
+
+            val save = native.save()
+            native.clipRect(rect)
+            native.translate(dst.left, dst.top)
+            native.scale(geometry.scale, geometry.scale)
+            content.layers.forEach { l ->
+                val image = (l as? Layer.Image)?.let { content.images[it.id] }?.let {
+                    maskedImages.get(l.id, it, live = l.id == content.liveImageId, content.maskRevision)
+                }
+                content.painter.draw(native, l, image)
+            }
+            native.restoreToCount(save)
+        }
+        val selected = content.selectedLayer
+        val bounds = content.selectedBounds
+        if (mode != CanvasMode.View && selected != null && bounds != null && !selected.hidden) {
+            val corners = LayerGeometry.corners(selected, bounds).map {
+                Offset(dst.left + it.x * geometry.scale, dst.top + it.y * geometry.scale)
+            }
+            val path = Path().apply {
+                moveTo(corners[0].x, corners[0].y)
+                corners.drop(1).forEach { lineTo(it.x, it.y) }
+                close()
+            }
+            drawPath(path, Color.White, style = Stroke(width = 3.dp.toPx()))
+            drawPath(path, selectionColor, style = Stroke(width = 1.5.dp.toPx()))
         }
         cursor?.let { position ->
             val radius = brushRadius * geometry.scale
@@ -151,20 +234,52 @@ fun StickerCanvas(
     }
 }
 
-private class Callbacks(
-    val enabled: Boolean,
-    val onStart: (MaskPoint) -> Unit,
-    val onMove: (MaskPoint) -> Unit,
-    val onEnd: () -> Unit,
-    val onCancel: () -> Unit,
-)
+/** Two-finger zoom/pan of the canvas, keeping the point under the fingers fixed. */
+private fun zoomCanvas(
+    event: PointerEvent,
+    canvasSize: IntSize,
+    stickerSize: Int,
+    zoom: Float,
+    pan: Offset,
+    update: (Float, Offset) -> Unit,
+) {
+    val g = CanvasGeometry(canvasSize.width.toFloat(), canvasSize.height.toFloat(), stickerSize, zoom, pan)
+    val newZoom = (zoom * event.calculateZoom()).coerceIn(MIN_ZOOM, MAX_ZOOM)
+    val centroid = event.calculateCentroid(useCurrent = true)
+    val factor = newZoom / zoom
+    val fromCenter = centroid - g.center
+    val newPan = fromCenter - (fromCenter - g.pan) * factor + event.calculatePan()
+    update(newZoom, g.clampPan(newPan, newZoom))
+}
+
+private class GestureState(val enabled: Boolean, val mode: CanvasMode, val callbacks: CanvasCallbacks)
 
 private class CanvasPaints {
     val image = Paint(Paint.FILTER_BITMAP_FLAG)
     val maskIn = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
 }
 
-/** Maps between screen pixels and mask pixels for the current zoom and pan. */
+/** Image layers with their mask applied, recomputed only when the image or (for a live mask) its pixels change. */
+private class MaskedImageCache {
+    private class Entry(val image: EditorImage, val revision: Long, val bitmap: Bitmap)
+
+    private val entries = mutableMapOf<String, Entry>()
+
+    fun get(id: String, image: EditorImage, live: Boolean, revision: Long): Bitmap {
+        val mask = image.mask ?: return image.bitmap
+        val cached = entries[id]
+        if (cached != null && cached.image === image && (!live || cached.revision == revision)) return cached.bitmap
+        val bitmap = if (mask.width == image.bitmap.width && mask.height == image.bitmap.height) {
+            MaskBitmaps.applyMask(image.bitmap, mask)
+        } else {
+            image.bitmap
+        }
+        entries[id] = Entry(image, revision, bitmap)
+        return bitmap
+    }
+}
+
+/** Maps between screen pixels and sticker pixels for the current zoom and pan. */
 internal class CanvasGeometry(
     private val width: Float,
     private val height: Float,
@@ -177,7 +292,7 @@ internal class CanvasGeometry(
     /** The requested pan, clamped to this canvas size (it may come from before a rotation). */
     val pan: Offset = clampPan(pan, zoom)
 
-    /** Screen pixels per mask pixel. */
+    /** Screen pixels per sticker pixel. */
     val scale: Float = min(width, height) * FIT / maskSize * zoom
 
     fun stickerRect(): androidx.compose.ui.geometry.Rect {

@@ -1,19 +1,21 @@
 package com.ikanasinn.stikerin.feature.editor
 
+import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -22,30 +24,27 @@ import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,15 +55,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ikanasinn.stikerin.core.data.render.LayerPainter
 import com.ikanasinn.stikerin.core.designsystem.component.ConfirmDialog
 import com.ikanasinn.stikerin.core.designsystem.component.NavIcon
 import com.ikanasinn.stikerin.core.designsystem.component.PrimaryButton
 import com.ikanasinn.stikerin.core.designsystem.component.StikerinTopBar
+import com.ikanasinn.stikerin.core.effects.EffectPreset
+import com.ikanasinn.stikerin.core.fonts.FontCategory
+import com.ikanasinn.stikerin.core.model.Layer
+import com.ikanasinn.stikerin.feature.editor.canvas.CanvasCallbacks
+import com.ikanasinn.stikerin.feature.editor.canvas.CanvasContent
+import com.ikanasinn.stikerin.feature.editor.canvas.CanvasMode
+import com.ikanasinn.stikerin.feature.editor.canvas.LocalRect
 import com.ikanasinn.stikerin.feature.editor.canvas.StickerCanvas
+import com.ikanasinn.stikerin.feature.editor.effect.EffectPanel
+import com.ikanasinn.stikerin.feature.editor.image.ImagePanel
+import com.ikanasinn.stikerin.feature.editor.layers.LayerListSheet
 import com.ikanasinn.stikerin.feature.editor.mask.BrushMode
-import com.ikanasinn.stikerin.feature.editor.mask.BrushSettings
-import com.ikanasinn.stikerin.feature.editor.mask.MaskPoint
-import kotlin.math.roundToInt
+import com.ikanasinn.stikerin.feature.editor.mask.MaskPanel
+import com.ikanasinn.stikerin.feature.editor.text.TextPanel
 
 @Composable
 fun EditorScreen(
@@ -74,6 +83,13 @@ fun EditorScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val errorText = state.error?.let { editorErrorText(it) }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(viewModel::addImageFromUri)
+    }
+    val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::importFont)
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.eventFlow.collect { event ->
@@ -93,21 +109,51 @@ fun EditorScreen(
     EditorContent(
         state = state,
         snackbar = snackbar,
+        painter = viewModel.painter,
+        layerBounds = viewModel::layerBounds,
         actions = EditorActions(
             onClose = viewModel::requestClose,
             onUndo = viewModel::undo,
             onRedo = viewModel::redo,
             onSave = viewModel::save,
+            onTab = viewModel::selectTab,
             onAutoRemoveChange = viewModel::setAutoRemove,
             onRetryAuto = viewModel::retryAutoRemove,
             onBrushMode = viewModel::setBrushMode,
             onBrushRadius = viewModel::setBrushRadius,
             onBrushFeather = viewModel::setBrushFeather,
             onPreview = viewModel::setPreview,
-            onStrokeStart = viewModel::strokeStart,
-            onStrokeMove = viewModel::strokeMove,
-            onStrokeEnd = viewModel::strokeEnd,
-            onStrokeCancel = viewModel::strokeCancel,
+            canvas = CanvasCallbacks(
+                onStrokeStart = viewModel::strokeStart,
+                onStrokeMove = viewModel::strokeMove,
+                onStrokeEnd = viewModel::strokeEnd,
+                onStrokeCancel = viewModel::strokeCancel,
+                onLayerGestureStart = viewModel::layerGestureStart,
+                onLayerTransform = viewModel::layerGestureTransform,
+                onLayerGestureEnd = viewModel::layerGestureEnd,
+            ),
+            onSelectLayer = viewModel::selectLayer,
+            onToggleLayerHidden = viewModel::toggleLayerHidden,
+            onDeleteLayer = viewModel::deleteLayer,
+            onReorderLayers = viewModel::reorderLayers,
+            onAddText = viewModel::addTextLayer,
+            onTextEdit = viewModel::editText,
+            onTextSubTab = viewModel::selectTextSubTab,
+            onFontCategory = viewModel::selectFontCategory,
+            onFont = viewModel::selectFont,
+            // Many file managers label fonts as octet-stream; the content is checked on import.
+            onImportFont = { pickFont.launch(FONT_MIME_TYPES) },
+            typeface = viewModel::typeface,
+            onPickImage = {
+                pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onPickSticker = viewModel::addImageFromSticker,
+            onImageOpacity = viewModel::setImageOpacity,
+            onImageMaskEditing = viewModel::setImageMaskEditing,
+            onRemoveImageBackground = viewModel::removeImageBackground,
+            onRestoreImageBackground = viewModel::restoreImageBackground,
+            onEffectPreset = viewModel::setEffectPreset,
+            onEffectEdit = viewModel::editEffect,
         ),
     )
 
@@ -122,25 +168,60 @@ fun EditorScreen(
     }
 }
 
+private val FONT_MIME_TYPES = arrayOf(
+    "font/ttf",
+    "font/otf",
+    "font/sfnt",
+    "application/x-font-ttf",
+    "application/x-font-otf",
+    "application/font-sfnt",
+    "application/vnd.ms-opentype",
+    "application/octet-stream",
+)
+
 internal class EditorActions(
     val onClose: () -> Unit = {},
     val onUndo: () -> Unit = {},
     val onRedo: () -> Unit = {},
     val onSave: () -> Unit = {},
+    val onTab: (EditorTab) -> Unit = {},
     val onAutoRemoveChange: (Boolean) -> Unit = {},
     val onRetryAuto: () -> Unit = {},
     val onBrushMode: (BrushMode) -> Unit = {},
     val onBrushRadius: (Float) -> Unit = {},
     val onBrushFeather: (Float) -> Unit = {},
     val onPreview: (PreviewBackground) -> Unit = {},
-    val onStrokeStart: (MaskPoint) -> Unit = {},
-    val onStrokeMove: (MaskPoint) -> Unit = {},
-    val onStrokeEnd: () -> Unit = {},
-    val onStrokeCancel: () -> Unit = {},
+    val canvas: CanvasCallbacks = CanvasCallbacks(),
+    val onSelectLayer: (String) -> Unit = {},
+    val onToggleLayerHidden: (String) -> Unit = {},
+    val onDeleteLayer: (String) -> Unit = {},
+    val onReorderLayers: (List<String>) -> Unit = {},
+    val onAddText: (String) -> Unit = {},
+    val onTextEdit: (TextEdit) -> Unit = {},
+    val onTextSubTab: (TextSubTab) -> Unit = {},
+    val onFontCategory: (FontCategory) -> Unit = {},
+    val onFont: (String) -> Unit = {},
+    val onImportFont: () -> Unit = {},
+    val typeface: (String) -> Typeface = { Typeface.DEFAULT },
+    val onPickImage: () -> Unit = {},
+    val onPickSticker: (StickerChoice) -> Unit = {},
+    val onImageOpacity: (Float) -> Unit = {},
+    val onImageMaskEditing: (Boolean) -> Unit = {},
+    val onRemoveImageBackground: () -> Unit = {},
+    val onRestoreImageBackground: () -> Unit = {},
+    val onEffectPreset: (EffectPreset) -> Unit = {},
+    val onEffectEdit: (EffectEdit) -> Unit = {},
 )
 
 @Composable
-internal fun EditorContent(state: EditorUiState, snackbar: SnackbarHostState, actions: EditorActions) {
+internal fun EditorContent(
+    state: EditorUiState,
+    snackbar: SnackbarHostState,
+    painter: LayerPainter,
+    layerBounds: (Layer) -> LocalRect,
+    actions: EditorActions,
+) {
+    var showLayers by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         topBar = {
             StikerinTopBar(
@@ -163,14 +244,16 @@ internal fun EditorContent(state: EditorUiState, snackbar: SnackbarHostState, ac
                 },
             )
         },
-        bottomBar = { EditorTabBar() },
+        bottomBar = { EditorTabBar(state.tab, actions.onTab) },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
+            val source = state.source
+            val mask = state.mask
             when {
                 state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                state.notFound || state.source == null || state.mask == null -> Text(
+                state.notFound || source == null || mask == null -> Text(
                     stringResource(R.string.editor_not_found),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -178,186 +261,105 @@ internal fun EditorContent(state: EditorUiState, snackbar: SnackbarHostState, ac
                 )
                 else -> Column(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
+                        val mode = when {
+                            state.brushActive -> CanvasMode.Brush
+                            state.tab == EditorTab.Text || state.tab == EditorTab.Image -> CanvasMode.Layers
+                            else -> CanvasMode.View
+                        }
+                        val selected = state.selectedLayer
                         StickerCanvas(
-                            source = state.source,
-                            mask = state.mask,
-                            maskRevision = state.maskRevision,
+                            content = CanvasContent(
+                                source = source,
+                                mask = mask,
+                                maskRevision = state.maskRevision,
+                                layers = state.layers,
+                                images = state.images,
+                                liveImageId = state.liveImageId,
+                                selectedLayer = selected,
+                                selectedBounds = selected?.let(layerBounds),
+                                effectPreview = state.effectPreview?.takeIf { state.effect != null },
+                                painter = painter,
+                            ),
                             background = state.preview,
+                            mode = mode,
                             brushRadius = state.brush.radius,
                             enabled = state.canEdit,
-                            contentDescription = stringResource(R.string.editor_canvas_description),
-                            onStrokeStart = actions.onStrokeStart,
-                            onStrokeMove = actions.onStrokeMove,
-                            onStrokeEnd = actions.onStrokeEnd,
-                            onStrokeCancel = actions.onStrokeCancel,
+                            contentDescription = stringResource(
+                                when (mode) {
+                                    CanvasMode.Brush -> R.string.editor_canvas_description
+                                    CanvasMode.Layers -> R.string.editor_canvas_layers_description
+                                    CanvasMode.View -> R.string.editor_canvas_view_description
+                                },
+                            ),
+                            callbacks = actions.canvas,
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (state.saving || state.autoStatus == AutoRemoveStatus.Running) {
+                        if (state.saving || state.autoStatus == AutoRemoveStatus.Running || state.layerAutoBusy) {
                             CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        }
+                        FilledTonalIconButton(
+                            onClick = { showLayers = true },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        ) {
+                            Icon(Icons.Outlined.Layers, contentDescription = stringResource(R.string.editor_layers))
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    MaskPanel(state, actions)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        when (state.tab) {
+                            EditorTab.Mask -> MaskPanel(state, actions)
+                            EditorTab.Text -> TextPanel(state, actions)
+                            EditorTab.Image -> ImagePanel(state, actions)
+                            EditorTab.Effect -> EffectPanel(state, actions)
+                            EditorTab.Animation -> Unit
+                        }
+                    }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun MaskPanel(state: EditorUiState, actions: EditorActions) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = 340.dp)
-            .background(MaterialTheme.colorScheme.surface)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        AutoRemoveRow(state, actions)
-
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val modes = listOf(BrushMode.Erase to R.string.editor_brush_erase, BrushMode.Restore to R.string.editor_brush_restore)
-            modes.forEachIndexed { index, (mode, label) ->
-                SegmentedButton(
-                    selected = state.brush.mode == mode,
-                    onClick = { actions.onBrushMode(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index, modes.size, MaterialTheme.shapes.small),
-                    enabled = state.canEdit,
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = MaterialTheme.colorScheme.primary,
-                        activeContentColor = MaterialTheme.colorScheme.onPrimary,
-                        activeBorderColor = MaterialTheme.colorScheme.primary,
-                        inactiveBorderColor = MaterialTheme.colorScheme.outline,
-                    ),
-                    icon = {},
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(label)) }
-            }
-        }
-
-        LabeledSlider(
-            label = stringResource(R.string.editor_brush_size),
-            value = stringResource(R.string.editor_brush_size_value, state.brush.radius.roundToInt() * 2),
-            slider = {
-                Slider(
-                    value = state.brush.radius,
-                    onValueChange = actions.onBrushRadius,
-                    valueRange = BrushSettings.MIN_RADIUS..BrushSettings.MAX_RADIUS,
-                    enabled = state.canEdit,
-                )
-            },
-        )
-        LabeledSlider(
-            label = stringResource(R.string.editor_brush_feather),
-            value = stringResource(R.string.editor_brush_feather_value, (state.brush.feather * 100).roundToInt()),
-            slider = {
-                Slider(
-                    value = state.brush.feather,
-                    onValueChange = actions.onBrushFeather,
-                    valueRange = 0f..1f,
-                    enabled = state.canEdit,
-                )
-            },
-        )
-
-        Text(
-            stringResource(R.string.editor_preview_background),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                PreviewBackground.Checker to R.string.editor_preview_checker,
-                PreviewBackground.White to R.string.editor_preview_white,
-                PreviewBackground.Black to R.string.editor_preview_black,
-            ).forEach { (preview, label) ->
-                FilterChip(
-                    selected = state.preview == preview,
-                    onClick = { actions.onPreview(preview) },
-                    label = { Text(stringResource(label)) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AutoRemoveRow(state: EditorUiState, actions: EditorActions) {
-    val label = stringResource(R.string.editor_auto_remove)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
-            Text(
-                autoStatusText(state.autoStatus),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (state.autoStatus == AutoRemoveStatus.Failed) {
-                TextButton(onClick = actions.onRetryAuto, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.editor_auto_retry))
-                }
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        if (state.autoBusy) {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(12.dp))
-        }
-        Switch(
-            checked = state.autoRemove,
-            onCheckedChange = actions.onAutoRemoveChange,
-            enabled = state.canToggleAuto,
-            modifier = Modifier.semantics { contentDescription = label },
+    if (showLayers) {
+        LayerListSheet(
+            layers = state.layers,
+            selectedId = state.selectedLayerId,
+            enabled = state.canEdit,
+            actions = actions,
+            onDismiss = { showLayers = false },
         )
     }
 }
 
-@Composable
-private fun autoStatusText(status: AutoRemoveStatus): String = when (status) {
-    AutoRemoveStatus.Idle -> stringResource(R.string.editor_auto_hint)
-    AutoRemoveStatus.Checking -> stringResource(R.string.editor_auto_checking)
-    is AutoRemoveStatus.Downloading -> status.progress?.let {
-        stringResource(R.string.editor_auto_downloading_progress, (it * 100).roundToInt())
-    } ?: stringResource(R.string.editor_auto_downloading)
-    AutoRemoveStatus.Running -> stringResource(R.string.editor_auto_running)
-    AutoRemoveStatus.Unsupported -> stringResource(R.string.editor_auto_unsupported)
-    AutoRemoveStatus.Failed -> stringResource(R.string.editor_auto_failed)
+private fun EditorTab.label(): Int = when (this) {
+    EditorTab.Mask -> R.string.editor_tab_mask
+    EditorTab.Text -> R.string.editor_tab_text
+    EditorTab.Image -> R.string.editor_tab_image
+    EditorTab.Effect -> R.string.editor_tab_effect
+    EditorTab.Animation -> R.string.editor_tab_animation
 }
 
-@Composable
-private fun LabeledSlider(label: String, value: String, slider: @Composable () -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth()) {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text(value, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        slider()
-    }
+private fun EditorTab.icon(): ImageVector = when (this) {
+    EditorTab.Mask -> Icons.Outlined.AutoFixHigh
+    EditorTab.Text -> Icons.Outlined.TextFields
+    EditorTab.Image -> Icons.Outlined.Image
+    EditorTab.Effect -> Icons.Outlined.Tune
+    EditorTab.Animation -> Icons.Outlined.Movie
 }
 
-private enum class EditorTab(val label: Int, val icon: ImageVector, val available: Boolean) {
-    Mask(R.string.editor_tab_mask, Icons.Outlined.AutoFixHigh, available = true),
-    Text(R.string.editor_tab_text, Icons.Outlined.TextFields, available = false),
-    Image(R.string.editor_tab_image, Icons.Outlined.Image, available = false),
-    Effect(R.string.editor_tab_effect, Icons.Outlined.Tune, available = false),
-    Animation(R.string.editor_tab_animation, Icons.Outlined.Movie, available = false),
-}
-
-/** The 5 editor tabs. Only Mask exists in this phase; the others arrive in later phases. */
+/** The 5 editor tabs; Animasi arrives in Fase 4. */
 @Composable
-private fun EditorTabBar() {
+private fun EditorTabBar(selected: EditorTab, onSelect: (EditorTab) -> Unit) {
     Column(Modifier.background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Row(Modifier.fillMaxWidth()) {
             EditorTab.entries.forEach { tab ->
-                val label = stringResource(tab.label)
+                val label = stringResource(tab.label())
                 val description = if (tab.available) label else stringResource(R.string.editor_tab_soon, label)
                 val color = if (tab.available) {
                     MaterialTheme.colorScheme.onSurface
@@ -369,26 +371,24 @@ private fun EditorTabBar() {
                         .weight(1f)
                         .heightIn(min = 56.dp)
                         .selectable(
-                            selected = tab == EditorTab.Mask,
+                            selected = tab == selected,
                             enabled = tab.available,
                             role = Role.Tab,
-                            onClick = {},
+                            onClick = { onSelect(tab) },
                         )
                         .semantics { contentDescription = description }
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(tab.icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+                    Icon(tab.icon(), contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                     Text(label, style = MaterialTheme.typography.labelMedium, color = color)
-                    if (tab == EditorTab.Mask) {
-                        Box(
-                            Modifier
-                                .padding(top = 4.dp)
-                                .size(width = 20.dp, height = 2.dp)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
+                    Box(
+                        Modifier
+                            .padding(top = 4.dp)
+                            .size(width = 20.dp, height = 2.dp)
+                            .background(if (tab == selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent),
+                    )
                 }
             }
         }
@@ -401,4 +401,9 @@ private fun editorErrorText(error: EditorError): String = when (error) {
         stringResource(R.string.editor_error_too_large, (error.sizeBytes + 1023) / 1024, error.limitBytes / 1024)
     EditorError.SaveFailed -> stringResource(R.string.editor_error_save_failed)
     EditorError.NotFound -> stringResource(R.string.editor_error_not_found)
+    EditorError.ImageLoadFailed -> stringResource(R.string.editor_error_image_load)
+    EditorError.LayerAutoRemoveFailed -> stringResource(R.string.editor_error_layer_auto)
+    EditorError.FontDownloadFailed -> stringResource(R.string.editor_error_font_download)
+    EditorError.FontImportInvalid -> stringResource(R.string.editor_error_font_invalid)
+    EditorError.FontImportFailed -> stringResource(R.string.editor_error_font_import)
 }

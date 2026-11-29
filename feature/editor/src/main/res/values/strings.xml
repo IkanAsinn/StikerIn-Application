@@ -6,6 +6,8 @@
     <string name="editor_save">Simpan</string>
     <string name="editor_not_found">Stiker tidak ditemukan.</string>
     <string name="editor_canvas_description">Pratinjau stiker. Sapukan satu jari untuk menghapus atau memulihkan, gunakan dua jari untuk zoom dan geser.</string>
+    <string name="editor_canvas_layers_description">Pratinjau stiker. Ketuk lapisan untuk memilih, geser untuk memindahkan, cubit dan putar dengan dua jari.</string>
+    <string name="editor_canvas_view_description">Pratinjau stiker dengan efek. Gunakan dua jari untuk zoom dan geser.</string>
 
     <string name="editor_tab_mask">Mask</string>
     <string name="editor_tab_text">Teks</string>
@@ -36,6 +38,97 @@
     <string name="editor_preview_white">Putih</string>
     <string name="editor_preview_black">Hitam</string>
 
+    <string name="editor_layers">Lapisan</string>
+    <string name="editor_layers_title">Urutan lapisan</string>
+    <string name="editor_layers_hint">Tahan lalu geser untuk mengubah urutan. Lapisan teratas tampil paling depan.</string>
+    <string name="editor_layers_empty">Belum ada lapisan. Tambahkan teks atau gambar.</string>
+    <string name="editor_layer_text">Teks: %1$s</string>
+    <string name="editor_layer_text_empty">Teks kosong</string>
+    <string name="editor_layer_image">Gambar</string>
+    <string name="editor_layer_hide">Sembunyikan lapisan</string>
+    <string name="editor_layer_show">Tampilkan lapisan</string>
+    <string name="editor_layer_delete">Hapus lapisan</string>
+    <string name="editor_layer_selected">%1$s, dipilih</string>
+
+    <string name="editor_text_add">Tambah teks</string>
+    <string name="editor_text_default">Teks</string>
+    <string name="editor_text_select_hint">Ketuk teks di kanvas untuk memilihnya, atau tambah teks baru.</string>
+    <string name="editor_text_content">Isi teks</string>
+    <string name="editor_text_sub_font">Font</string>
+    <string name="editor_text_sub_style">Gaya dan jarak</string>
+    <string name="editor_font_sans">Sans</string>
+    <string name="editor_font_serif">Serif</string>
+    <string name="editor_font_display">Display</string>
+    <string name="editor_font_handwriting">Tulisan</string>
+    <string name="editor_font_mono">Mono</string>
+    <string name="editor_font_mine">Punyaku</string>
+    <string name="editor_font_import">Impor font (.ttf/.otf)</string>
+    <string name="editor_font_mine_empty">Belum ada font impor.</string>
+    <string name="editor_font_download">Unduh font</string>
+    <string name="editor_font_downloading">Mengunduh font</string>
+    <string name="editor_font_online_unavailable">Font online butuh Google Play Services. Font bawaan dan impor tetap bisa dipakai.</string>
+    <string name="editor_text_size">Ukuran</string>
+    <string name="editor_text_letter_spacing">Jarak huruf</string>
+    <string name="editor_text_line_height">Jarak baris</string>
+    <string name="editor_text_curve">Lengkung</string>
+    <string name="editor_text_align">Rata</string>
+    <string name="editor_text_align_start">Kiri</string>
+    <string name="editor_text_align_center">Tengah</string>
+    <string name="editor_text_align_end">Kanan</string>
+    <string name="editor_text_caps">Kapital</string>
+    <string name="editor_text_bold">Tebal</string>
+    <string name="editor_text_color">Warna teks</string>
+    <string name="editor_text_outline">Outline</string>
+    <string name="editor_text_outline_color">Warna outline</string>
+    <string name="editor_text_outline_width">Tebal outline</string>
+    <string name="editor_text_shadow">Bayangan</string>
+    <string name="editor_text_background">Latar teks</string>
+    <string name="editor_text_background_color">Warna latar</string>
+    <string name="editor_value_px">%1$d px</string>
+    <string name="editor_value_degrees">%1$d°</string>
+    <string name="editor_value_em">%1$.2f em</string>
+    <string name="editor_value_times">%1$.1f×</string>
+    <string name="editor_value_percent">%1$d%%</string>
+    <string name="editor_value_number">%1$d</string>
+    <string name="editor_value_decimal">%1$.2f</string>
+
+    <string name="editor_color_white">Putih</string>
+    <string name="editor_color_black">Hitam</string>
+    <string name="editor_color_red">Merah</string>
+    <string name="editor_color_orange">Oranye</string>
+    <string name="editor_color_yellow">Kuning</string>
+    <string name="editor_color_green">Hijau</string>
+    <string name="editor_color_cyan">Toska</string>
+    <string name="editor_color_blue">Biru</string>
+    <string name="editor_color_purple">Ungu</string>
+    <string name="editor_color_pink">Merah muda</string>
+
+    <string name="editor_image_gallery">Dari galeri</string>
+    <string name="editor_image_sticker">Dari stiker lain</string>
+    <string name="editor_image_select_hint">Tambah gambar, lalu geser, cubit, dan putar di kanvas.</string>
+    <string name="editor_image_transparency">Transparansi</string>
+    <string name="editor_image_remove_bg">Hapus background</string>
+    <string name="editor_image_restore_bg">Kembalikan background</string>
+    <string name="editor_image_removing">Menghapus background gambar…</string>
+    <string name="editor_image_edit_mask">Rapikan dengan brush</string>
+    <string name="editor_image_edit_mask_hint">Satu jari menghapus atau memulihkan bagian gambar ini.</string>
+    <string name="editor_image_bg_unsupported">Hapus background otomatis butuh Google Play Services. Rapikan secara manual dengan brush.</string>
+    <string name="editor_sticker_sheet_title">Pilih stiker</string>
+    <string name="editor_sticker_sheet_empty">Belum ada stiker lain.</string>
+    <string name="editor_sticker_choice">Stiker dari %1$s</string>
+
+    <string name="editor_effect_presets">Preset</string>
+    <string name="editor_effect_original">Asli</string>
+    <string name="editor_effect_burik">Burik</string>
+    <string name="editor_effect_pixel">Pixel</string>
+    <string name="editor_effect_deep_fried">Deep fried</string>
+    <string name="editor_effect_resolution">Resolusi</string>
+    <string name="editor_effect_quality">Kualitas JPEG</string>
+    <string name="editor_effect_saturation">Saturasi</string>
+    <string name="editor_effect_noise">Noise</string>
+    <string name="editor_effect_keep_text">Teks tetap tajam</string>
+    <string name="editor_effect_keep_text_hint">Teks digambar setelah efek, di atas semua gambar.</string>
+
     <string name="editor_discard_title">Buang perubahan?</string>
     <string name="editor_discard_message">Perubahan pada stiker ini belum disimpan.</string>
     <string name="editor_discard_confirm">Buang</string>
@@ -43,4 +136,9 @@
     <string name="editor_error_too_large">Stiker masih %1$d KB setelah dikompres (maksimal %2$d KB).</string>
     <string name="editor_error_save_failed">Stiker gagal disimpan. Pastikan penyimpanan HP masih cukup, lalu coba lagi.</string>
     <string name="editor_error_not_found">Stiker sudah tidak ada.</string>
+    <string name="editor_error_image_load">Gambar gagal dibuka.</string>
+    <string name="editor_error_layer_auto">Gagal menghapus background gambar. Periksa koneksi internet untuk unduhan pertama, lalu coba lagi.</string>
+    <string name="editor_error_font_download">Font gagal diunduh. Periksa koneksi internet, lalu coba lagi.</string>
+    <string name="editor_error_font_invalid">File ini bukan font .ttf atau .otf yang valid.</string>
+    <string name="editor_error_font_import">Font gagal diimpor.</string>
 </resources>
