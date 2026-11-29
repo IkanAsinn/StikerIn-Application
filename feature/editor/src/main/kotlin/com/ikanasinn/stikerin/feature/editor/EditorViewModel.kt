@@ -157,6 +157,7 @@ class EditorViewModel @Inject constructor(
         val images = editable.images.mapValues { EditorImage(it.value.bitmap, it.value.mask) }
         val snapshot = Snapshot(mask, !sticker.keepBackground, sticker.layers, images, sticker.effect)
         saved = snapshot
+        snapshot.effect?.let { keepTextSharp = it.keepTextSharp }
         val unsupported = segmenter.availability() == SegmentationAvailability.Unsupported
         _uiState.update {
             it.copy(
@@ -192,6 +193,8 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun show(snapshot: Snapshot) {
+        // Any shown effect (a preset, undo, redo) updates the remembered choice.
+        snapshot.effect?.let { keepTextSharp = it.keepTextSharp }
         _uiState.update { state ->
             state.copy(
                 mask = snapshot.mask,

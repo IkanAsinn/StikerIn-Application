@@ -395,6 +395,23 @@ class EditorLayersViewModelTest {
     }
 
     @Test
+    fun keepTextSharp_fromLoadedSticker_survivesOriginalThenPreset() = runTest {
+        stickers.updateSticker(
+            "s1",
+            com.ikanasinn.stikerin.core.data.repository.StickerEdit(
+                null, true, effect = EffectPreset.Burik.effect!!.copy(keepTextSharp = true),
+            ),
+        )
+        val vm = viewModel()
+        assertThat(vm.uiState.value.effect!!.keepTextSharp).isTrue()
+
+        vm.setEffectPreset(EffectPreset.Original)
+        vm.setEffectPreset(EffectPreset.Pixel)
+
+        assertThat(vm.uiState.value.effect!!.keepTextSharp).isTrue()
+    }
+
+    @Test
     fun cancelledStroke_keepsRedo() = runTest {
         val vm = viewModel()
         vm.addText()
