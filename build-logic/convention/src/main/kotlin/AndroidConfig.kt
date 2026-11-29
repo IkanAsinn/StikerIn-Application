@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.CommonExtension
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
+import org.gradle.api.tasks.testing.Test
 import org.gradle.api.artifacts.VersionCatalog
 import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.kotlin.dsl.configure
@@ -37,4 +38,6 @@ internal fun Project.configureAndroidCommon(extension: CommonExtension) {
     dependencies.add("testImplementation", libs.findLibrary("junit").get())
     dependencies.add("testImplementation", libs.findLibrary("truth").get())
     dependencies.add("testImplementation", libs.findLibrary("kotlinx-coroutines-test").get())
+    // Modules without tests yet (e.g. :core:database) must not fail the build.
+    tasks.withType(Test::class.java).configureEach { failOnNoDiscoveredTests.set(false) }
 }
