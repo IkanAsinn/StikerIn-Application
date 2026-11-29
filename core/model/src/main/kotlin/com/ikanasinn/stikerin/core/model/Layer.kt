@@ -5,11 +5,25 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 sealed interface Layer {
+    /** Stable id within a sticker (selection, reordering, file names of image layers). */
+    val id: String
+
+    /** Hidden layers stay in the sticker but are not drawn. */
+    val hidden: Boolean
+
+    /** Center of the layer in sticker pixels (0..512). */
+    val x: Float
+    val y: Float
+    val scale: Float
+    val rotationDeg: Float
+
     @Serializable
     @SerialName("text")
     data class Text(
+        override val id: String,
         val text: String,
         val fontId: String,
+        /** Font size in sticker pixels (the sticker is 512 px wide), before [scale]. */
         val sizeSp: Float,
         val colorArgb: Int,
         val bold: Boolean,
@@ -23,22 +37,29 @@ sealed interface Layer {
         val outline: Stroke?,
         val shadow: Shadow?,
         val background: TextBackground?,
-        val x: Float,
-        val y: Float,
-        val scale: Float,
-        val rotationDeg: Float,
+        override val x: Float,
+        override val y: Float,
+        override val scale: Float,
+        override val rotationDeg: Float,
+        override val hidden: Boolean = false,
     ) : Layer
 
     @Serializable
     @SerialName("image")
     data class Image(
+        override val id: String,
+        /** Source image (longest side at most 512 px). */
         val path: String,
+        /** Background-removal mask, same size as the image; null = keep everything. */
         val maskPath: String?,
+        /** 0..1 */
         val opacity: Float,
-        val x: Float,
-        val y: Float,
-        val scale: Float,
-        val rotationDeg: Float,
+        override val x: Float,
+        override val y: Float,
+        /** 1 = the image's own pixel size. */
+        override val scale: Float,
+        override val rotationDeg: Float,
+        override val hidden: Boolean = false,
     ) : Layer
 }
 
@@ -47,6 +68,8 @@ enum class TextAlign { START, CENTER, END }
 
 @Serializable
 data class Stroke(val colorArgb: Int, val widthPx: Float)
+
+/** [blur] and offsets in sticker pixels. */
 
 @Serializable
 data class Shadow(val colorArgb: Int, val dx: Float, val dy: Float, val blur: Float)
