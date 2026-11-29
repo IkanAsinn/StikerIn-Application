@@ -1,6 +1,8 @@
 package com.ikanasinn.stikerin.core.testing
 
 import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.net.Uri
 import com.ikanasinn.stikerin.core.data.render.LayerImage
 import com.ikanasinn.stikerin.core.data.repository.AddStickerResult
 import com.ikanasinn.stikerin.core.data.repository.EditableSticker
@@ -9,6 +11,12 @@ import com.ikanasinn.stikerin.core.data.repository.StickerEdit
 import com.ikanasinn.stikerin.core.data.repository.StickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
 import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
+import com.ikanasinn.stikerin.core.fonts.FontCategory
+import com.ikanasinn.stikerin.core.fonts.FontIds
+import com.ikanasinn.stikerin.core.fonts.FontInfo
+import com.ikanasinn.stikerin.core.fonts.FontOrigin
+import com.ikanasinn.stikerin.core.fonts.FontRepository
+import com.ikanasinn.stikerin.core.fonts.ImportFontResult
 import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.model.Sticker
 import com.ikanasinn.stikerin.core.model.StickerPack
@@ -23,6 +31,7 @@ import com.ikanasinn.stikerin.core.whatsapp.WhatsAppGateway
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -205,5 +214,37 @@ class FakeSegmenter(
     override suspend fun segment(bitmap: Bitmap): AlphaMask? {
         segmentCalls++
         return result?.invoke(bitmap)
+    }
+}
+
+class FakeFontRepository(
+    initial: List<FontInfo> = listOf(
+        FontInfo(FontIds.DEFAULT, "Inter", FontCategory.Sans, FontOrigin.Bundled, available = true),
+        FontInfo("bundled:anton", "Anton", FontCategory.Display, FontOrigin.Bundled, available = true),
+        FontInfo(FontIds.google("Oswald"), "Oswald", FontCategory.Display, FontOrigin.Google, available = false),
+    ),
+) : FontRepository {
+    private val state = MutableStateFlow(initial)
+    override val fonts: StateFlow<List<FontInfo>> = state
+    override var downloadsSupported: Boolean = true
+    var downloadSucceeds = true
+    var importResult: ImportFontResult? = null
+    val downloads = mutableListOf<String>()
+
+    override fun resolve(fontId: String): Typeface = Typeface.DEFAULT
+
+    override suspend fun download(fontId: String): Boolean {
+        downloads += fontId
+        if (!downloadSucceeds) return false
+        state.update { list -> list.map { if (it.id == fontId) it.copy(available = true) else it } }
+        return true
+    }
+
+    override suspend fun import(uri: Uri): ImportFontResult {
+        val result = importResult ?: ImportFontResult.Success(
+            FontInfo(FontIds.imported("x"), "Mine", FontCategory.Mine, FontOrigin.Imported, available = true),
+        )
+        if (result is ImportFontResult.Success) state.update { it + result.font }
+        return result
     }
 }
