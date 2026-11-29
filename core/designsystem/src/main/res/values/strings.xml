@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ds_back">Kembali</string>
+    <string name="ds_close">Tutup</string>
+    <string name="ds_cancel">Batal</string>
+    <string name="ds_save">Simpan</string>
+    <string name="ds_delete">Hapus</string>
+    <string name="ds_emoji_title">Emoji</string>
+    <string name="ds_emoji_hint">Pilih 1–3 emoji. WhatsApp memakainya untuk mencari stiker.</string>
+    <string name="ds_emoji_add">Tambah emoji</string>
+    <string name="ds_emoji_remove">Hapus emoji %1$s</string>
+    <string name="ds_emoji_picker_title">Pilih emoji</string>
+    <string name="ds_emoji_limit">Maksimal 3 emoji</string>
+    <string name="ds_pack_name_label">Nama pack</string>
+    <string name="ds_pack_author_label">Nama pembuat</string>
+    <string name="ds_field_required">Wajib diisi</string>
+    <string name="ds_field_too_long">Maksimal %1$d karakter</string>
+</resources>
