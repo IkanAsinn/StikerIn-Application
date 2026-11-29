@@ -27,6 +27,11 @@ import javax.inject.Singleton
 @Retention(AnnotationRetention.BINARY)
 annotation class IoDispatcher
 
+/** For CPU-heavy work such as rendering previews. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class DefaultDispatcher
+
 private val Context.preferences: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 @Module
@@ -48,6 +53,10 @@ abstract class DataModule {
         @Provides
         @IoDispatcher
         fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+        @Provides
+        @DefaultDispatcher
+        fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 
         @Provides
         @Singleton

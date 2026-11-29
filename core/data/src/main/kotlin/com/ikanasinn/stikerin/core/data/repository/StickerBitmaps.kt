@@ -3,31 +3,41 @@ package com.ikanasinn.stikerin.core.data.repository
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.LayerImage
+import com.ikanasinn.stikerin.core.data.render.StickerRenderer
+import com.ikanasinn.stikerin.core.model.Layer
+import com.ikanasinn.stikerin.core.model.QualityEffect
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
 import com.ikanasinn.stikerin.core.segmentation.MaskBitmaps
-import com.ikanasinn.stikerin.core.segmentation.MaskOps
 import java.io.File
 
-/** Reading a sticker's editable parts (source + mask) and combining them for a render. */
+/** Reading a sticker's editable parts (source, masks, layer images) and rendering them. */
 internal object StickerBitmaps {
     fun loadSource(fileStore: FileStore, packId: String, stickerId: String): Bitmap? =
-        decodeMutableSafe(fileStore.stickerSourceFile(packId, stickerId))
+        decode(fileStore.stickerSourceFile(packId, stickerId))
 
     fun loadMask(maskPath: String?): AlphaMask? =
-        maskPath?.let { decodeMutableSafe(File(it)) }?.let(MaskBitmaps::fromBitmap)
+        maskPath?.let { decode(File(it)) }?.let(MaskBitmaps::fromBitmap)
 
-    /**
-     * The image a render starts from: the source with the mask applied (if any). Mask edges
-     * are always shrunk and feathered here, whether the mask came from ML Kit or the brush.
-     */
-    fun composite(source: Bitmap, mask: AlphaMask?): Bitmap =
-        if (mask == null || mask.width != source.width || mask.height != source.height) {
-            source
-        } else {
-            MaskBitmaps.applyMask(source, MaskOps.refineEdges(mask))
-        }
+    /** Images of the sticker's image layers, by layer id; layers whose file is missing are left out. */
+    fun loadLayerImages(layers: List<Layer>): Map<String, LayerImage> =
+        layers.filterIsInstance<Layer.Image>().mapNotNull { layer ->
+            val bitmap = decode(File(layer.path)) ?: return@mapNotNull null
+            val mask = loadMask(layer.maskPath)?.takeIf { it.width == bitmap.width && it.height == bitmap.height }
+            layer.id to LayerImage(bitmap, mask)
+        }.toMap()
 
-    private fun decodeMutableSafe(file: File): Bitmap? {
+    /** The final sticker image. Mask edges are always shrunk and feathered, from ML Kit or the brush. */
+    fun render(
+        renderer: StickerRenderer,
+        source: Bitmap,
+        mask: AlphaMask?,
+        layers: List<Layer>,
+        images: Map<String, LayerImage>,
+        effect: QualityEffect?,
+    ): Bitmap = renderer.renderSticker(source, mask, layers, images, effect)
+
+    private fun decode(file: File): Bitmap? {
         if (!file.isFile) return null
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         return BitmapFactory.decodeFile(file.path, options)

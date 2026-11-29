@@ -9,6 +9,8 @@ import java.util.UUID
  * - `mask_<stickerId>[_<rev>].png`: background-removal mask (alpha channel), absent = keep background
  * - `<stickerId>[_<rev>].webp`: last render, served to WhatsApp
  * - `tray[_<rev>].png`: 96x96 tray icon
+ * - `img_<stickerId>_<layerId>.png`: source of an image layer (never changes for a layer id)
+ * - `imgmask_<stickerId>_<layerId>_<rev>.png`: mask of an image layer
  *
  * Files that are replaced after creation get a new revision suffix instead of being
  * overwritten: the new file is written, the DB is pointed at it, and only then is the old
@@ -25,6 +27,20 @@ class FileStore(private val rootDir: File) {
 
     fun stickerWebpFile(packId: String, stickerId: String, revision: String? = null): File =
         File(packDir(packId), "${stickerId.requireSafe()}${revision.suffix()}.webp")
+
+    fun layerImageFile(packId: String, stickerId: String, layerId: String): File =
+        File(packDir(packId), "img_${stickerId.requireSafe()}_${layerId.requireSafe()}.png")
+
+    fun layerMaskFile(packId: String, stickerId: String, layerId: String, revision: String): File =
+        File(packDir(packId), "imgmask_${stickerId.requireSafe()}_${layerId.requireSafe()}${revision.suffix()}.png")
+
+    /** Every image-layer file of a sticker, referenced or not. */
+    fun layerFiles(packId: String, stickerId: String): List<File> {
+        val id = stickerId.requireSafe()
+        return packDir(packId).listFiles()?.filter { file ->
+            file.name.endsWith(".png") && (file.name.startsWith("img_${id}_") || file.name.startsWith("imgmask_${id}_"))
+        }.orEmpty()
+    }
 
     fun trayFile(packId: String, revision: String? = null): File =
         File(packDir(packId), "tray${revision.suffix()}.png")
@@ -63,6 +79,7 @@ class FileStore(private val rootDir: File) {
             val isWebp = name == "$id.webp" || (name.startsWith("${id}_") && name.endsWith(".webp"))
             if (isMask || isWebp) file.delete()
         }
+        layerFiles(packId, stickerId).forEach { it.delete() }
     }
 
     private fun String?.suffix(): String = if (this == null) "" else "_${requireSafe()}"

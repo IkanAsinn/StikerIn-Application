@@ -11,6 +11,8 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:webp"))
     api(project(":core:segmentation"))
+    api(project(":core:effects"))
+    api(project(":core:fonts"))
     implementation(project(":core:database"))
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
