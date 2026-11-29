@@ -1,0 +1,72 @@
+package id.stikerin.core.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import id.stikerin.core.data.file.FileStore
+import id.stikerin.core.data.repository.Clock
+import id.stikerin.core.data.repository.OfflinePackRepository
+import id.stikerin.core.data.repository.OfflineStickerRepository
+import id.stikerin.core.database.StikerinDatabase
+import id.stikerin.core.webp.FitResult
+import id.stikerin.core.webp.StaticStickerEncoder
+import id.stikerin.core.webp.TrayIconMaker
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+
+class FakeEncoder : StaticStickerEncoder {
+    var result: FitResult = FitResult.Success(ByteArray(2_000) { 7 }, quality = 90)
+    var calls = 0
+    override fun encode(bitmap: Bitmap, maxBytes: Int): FitResult {
+        calls++
+        return result
+    }
+}
+
+class FakeTrayMaker : TrayIconMaker {
+    var calls = 0
+    override fun encode(bitmap: Bitmap): ByteArray {
+        calls++
+        return ByteArray(500) { 1 }
+    }
+}
+
+class FakeClock(var time: Long = 1_000L) : Clock() {
+    override fun now(): Long = time++
+}
+
+abstract class RepositoryTestBase {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    protected lateinit var db: StikerinDatabase
+    protected lateinit var fileStore: FileStore
+    protected val encoder = FakeEncoder()
+    protected val trayMaker = FakeTrayMaker()
+    protected val clock = FakeClock()
+    protected val dispatcher = UnconfinedTestDispatcher()
+    protected lateinit var packs: OfflinePackRepository
+    protected lateinit var stickers: OfflineStickerRepository
+
+    @Before
+    fun setUpRepositories() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, StikerinDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        fileStore = FileStore(tempFolder.newFolder("packs"))
+        packs = OfflinePackRepository(db.packDao(), db.stickerDao(), fileStore, trayMaker, dispatcher, clock)
+        stickers = OfflineStickerRepository(db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, dispatcher, clock)
+    }
+
+    @After
+    fun closeDb() = db.close()
+
+    protected fun bitmap(color: Int = Color.BLUE): Bitmap =
+        Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+}
