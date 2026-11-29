@@ -37,7 +37,8 @@ data class StikerinExtraColors(
 
 internal val LightExtraColors = StikerinExtraColors(
     whatsApp = StikerinPalette.WhatsAppGreen,
-    onWhatsApp = StikerinPalette.White,
+    // Dark text: white on #1F9D55 is only 3.5:1, #18181B reaches 5.1:1 (CLAUDE.md: ≥ 4.5:1).
+    onWhatsApp = StikerinPalette.Zinc900,
     whatsAppBadge = StikerinPalette.WhatsAppBadgeBg,
     onWhatsAppBadge = StikerinPalette.WhatsAppBadgeText,
     checkerLight = StikerinPalette.White,
@@ -46,7 +47,8 @@ internal val LightExtraColors = StikerinExtraColors(
 
 internal val DarkExtraColors = StikerinExtraColors(
     whatsApp = StikerinPalette.WhatsAppGreen,
-    onWhatsApp = StikerinPalette.White,
+    // Dark text: white on #1F9D55 is only 3.5:1, #18181B reaches 5.1:1 (CLAUDE.md: ≥ 4.5:1).
+    onWhatsApp = StikerinPalette.Zinc900,
     whatsAppBadge = Color(0xFF14321F),
     onWhatsAppBadge = Color(0xFF86EFAC),
     checkerLight = StikerinPalette.Zinc800,

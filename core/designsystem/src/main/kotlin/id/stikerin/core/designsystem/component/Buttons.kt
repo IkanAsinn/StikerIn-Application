@@ -18,9 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import id.stikerin.core.designsystem.theme.StikerinTheme
 
 private val ButtonHeight = 52.dp
@@ -68,8 +66,8 @@ fun SecondaryButton(
 }
 
 /**
- * The only green element in the app. Text is 18sp bold so white on #1F9D55 (3.5:1)
- * meets the WCAG large-text contrast threshold.
+ * The only green element in the app. Content uses `StikerinExtraColors.onWhatsApp`, which keeps
+ * at least 4.5:1 contrast on the green (see ColorContrastTest).
  */
 @Composable
 fun WhatsAppButton(
@@ -92,7 +90,7 @@ fun WhatsAppButton(
     ) {
         Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
 
