@@ -1,9 +1,11 @@
 package com.ikanasinn.stikerin.core.testing
 
 import android.graphics.Bitmap
+import com.ikanasinn.stikerin.core.data.render.LayerImage
 import com.ikanasinn.stikerin.core.data.repository.AddStickerResult
 import com.ikanasinn.stikerin.core.data.repository.EditableSticker
 import com.ikanasinn.stikerin.core.data.repository.PackRepository
+import com.ikanasinn.stikerin.core.data.repository.StickerEdit
 import com.ikanasinn.stikerin.core.data.repository.StickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
 import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
@@ -105,27 +107,40 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
     /** Sources for [getEditable], by sticker id (a sticker without one is "missing"). */
     val sources = mutableMapOf<String, Bitmap>()
     val masks = mutableMapOf<String, AlphaMask>()
-    val maskUpdates = mutableListOf<Triple<String, AlphaMask?, Boolean>>()
+    val images = mutableMapOf<String, Map<String, LayerImage>>()
+
+    /** Every saved edit (sticker id to edit), oldest first. */
+    val updates = mutableListOf<Pair<String, StickerEdit>>()
     var updateResult: UpdateStickerResult? = null
     var updateError: Throwable? = null
 
-    /** When set, [updateMask] suspends until it completes, to observe an in-progress save. */
+    /** When set, [updateSticker] suspends until it completes, to observe an in-progress save. */
     var updateGate: CompletableDeferred<Unit>? = null
 
     override suspend fun getEditable(stickerId: String): EditableSticker? {
         val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId } ?: return null
         val source = sources[stickerId] ?: return null
-        return EditableSticker(sticker, source, masks[stickerId]?.copy())
+        return EditableSticker(sticker, source, masks[stickerId]?.copy(), images[stickerId].orEmpty())
     }
 
-    override suspend fun updateMask(stickerId: String, mask: AlphaMask?, keepBackground: Boolean): UpdateStickerResult {
-        maskUpdates += Triple(stickerId, mask?.copy(), keepBackground)
+    override suspend fun updateSticker(stickerId: String, edit: StickerEdit): UpdateStickerResult {
+        val mask = edit.mask
+        updates += stickerId to StickerEdit(
+            mask?.copy(),
+            edit.keepBackground,
+            edit.layers,
+            edit.images.mapValues { LayerImage(it.value.bitmap, it.value.mask?.copy()) },
+            edit.effect,
+        )
         updateGate?.await()
         updateError?.let { throw it }
         updateResult?.let { return it }
         if (mask == null) masks.remove(stickerId) else masks[stickerId] = mask.copy()
+        images[stickerId] = edit.images
         val path = mask?.let { "/fake/mask_$stickerId.png" }
-        editSticker(stickerId) { it.copy(maskPath = path, keepBackground = keepBackground) }
+        editSticker(stickerId) {
+            it.copy(maskPath = path, keepBackground = edit.keepBackground, layers = edit.layers, effect = edit.effect)
+        }
         val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId }
             ?: return UpdateStickerResult.NotFound
         return UpdateStickerResult.Success(sticker)

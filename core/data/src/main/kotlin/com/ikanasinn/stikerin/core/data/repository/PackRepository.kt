@@ -2,6 +2,7 @@ package com.ikanasinn.stikerin.core.data.repository
 
 import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.StickerRenderer
 import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
@@ -37,6 +38,7 @@ class OfflinePackRepository @Inject constructor(
     private val stickerDao: StickerDao,
     private val fileStore: FileStore,
     private val trayIconMaker: TrayIconMaker,
+    private val renderer: StickerRenderer,
     private val transactions: TransactionRunner,
     @IoDispatcher private val io: CoroutineDispatcher,
     private val clock: Clock,
@@ -80,8 +82,16 @@ class OfflinePackRepository @Inject constructor(
             val sticker = stickerDao.get(stickerId)?.takeIf { it.packId == packId }
                 ?: return@withContext false
             val source = StickerBitmaps.loadSource(fileStore, packId, sticker.id) ?: return@withContext false
-            // The tray shows the sticker as rendered: background removed when it has a mask.
-            val image = StickerBitmaps.composite(source, StickerBitmaps.loadMask(sticker.maskPath))
+            // The tray shows the sticker as rendered: mask, layers and effect included.
+            val model = sticker.toModel()
+            val image = StickerBitmaps.render(
+                renderer,
+                source,
+                StickerBitmaps.loadMask(model.maskPath),
+                model.layers,
+                StickerBitmaps.loadLayerImages(model.layers),
+                model.effect,
+            )
             val png = trayIconMaker.encode(image) ?: return@withContext false
             // A new file name, so the current tray stays valid until the row points elsewhere.
             val tray = fileStore.trayFile(packId, fileStore.newRevision())

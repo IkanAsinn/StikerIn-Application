@@ -3,9 +3,14 @@ package com.ikanasinn.stikerin.core.data.repository
 import android.graphics.Bitmap
 import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.LayerImage
+import com.ikanasinn.stikerin.core.data.render.StickerRenderer
 import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
+import com.ikanasinn.stikerin.core.effects.QualityEffects
+import com.ikanasinn.stikerin.core.model.Layer
+import com.ikanasinn.stikerin.core.model.QualityEffect
 import com.ikanasinn.stikerin.core.model.Sticker
 import com.ikanasinn.stikerin.core.model.StickerSource
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
@@ -17,6 +22,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
 
@@ -30,11 +36,27 @@ sealed interface AddStickerResult {
 
 /** What the editor needs to edit a sticker non-destructively. */
 class EditableSticker(
+    /** Image layers whose file is missing are already left out of [Sticker.layers]. */
     val sticker: Sticker,
     /** The cropped 512x512 source, never modified by edits. */
     val source: Bitmap,
     /** The saved mask, or null when the sticker has none (background kept). */
     val mask: AlphaMask?,
+    /** Pixels of the image layers, by layer id. */
+    val images: Map<String, LayerImage> = emptyMap(),
+)
+
+/**
+ * Everything the editor saves. [keepBackground] records the "Hapus otomatis" toggle (true = off).
+ * Image layers take their pixels from [images] (by layer id); their `path`/`maskPath` are
+ * assigned by the repository, and an image layer without an entry in [images] is dropped.
+ */
+class StickerEdit(
+    val mask: AlphaMask?,
+    val keepBackground: Boolean,
+    val layers: List<Layer> = emptyList(),
+    val images: Map<String, LayerImage> = emptyMap(),
+    val effect: QualityEffect? = null,
 )
 
 sealed interface UpdateStickerResult {
@@ -54,11 +76,11 @@ interface StickerRepository {
     suspend fun getEditable(stickerId: String): EditableSticker?
 
     /**
-     * Saves a new background mask and re-renders the WebP. [mask] null removes the mask file;
-     * [keepBackground] records the "Hapus otomatis" toggle (true = off). Bumps the pack version,
-     * and refreshes the tray icon when it was made from this sticker.
+     * Saves the mask, layers and effect, and re-renders the WebP. [StickerEdit.mask] null removes
+     * the mask file. Bumps the pack version, and refreshes the tray icon when it was made from
+     * this sticker.
      */
-    suspend fun updateMask(stickerId: String, mask: AlphaMask?, keepBackground: Boolean): UpdateStickerResult
+    suspend fun updateSticker(stickerId: String, edit: StickerEdit): UpdateStickerResult
 }
 
 class OfflineStickerRepository @Inject constructor(
@@ -67,6 +89,7 @@ class OfflineStickerRepository @Inject constructor(
     private val fileStore: FileStore,
     private val encoder: StaticStickerEncoder,
     private val trayIconMaker: TrayIconMaker,
+    private val renderer: StickerRenderer,
     private val transactions: TransactionRunner,
     @IoDispatcher private val io: CoroutineDispatcher,
     private val clock: Clock,
@@ -183,19 +206,24 @@ class OfflineStickerRepository @Inject constructor(
     override suspend fun getEditable(stickerId: String): EditableSticker? = withContext(io) {
         val entity = stickerDao.get(stickerId) ?: return@withContext null
         val source = StickerBitmaps.loadSource(fileStore, entity.packId, entity.id) ?: return@withContext null
-        EditableSticker(entity.toModel(), source, StickerBitmaps.loadMask(entity.maskPath))
+        val sticker = entity.toModel()
+        val images = StickerBitmaps.loadLayerImages(sticker.layers)
+        EditableSticker(
+            sticker = sticker.copy(layers = sticker.layers.filter { it !is Layer.Image || it.id in images }),
+            source = source,
+            mask = StickerBitmaps.loadMask(entity.maskPath),
+            images = images,
+        )
     }
 
-    override suspend fun updateMask(
-        stickerId: String,
-        mask: AlphaMask?,
-        keepBackground: Boolean,
-    ): UpdateStickerResult = withContext(io) {
+    override suspend fun updateSticker(stickerId: String, edit: StickerEdit): UpdateStickerResult = withContext(io) {
         val entity = stickerDao.get(stickerId) ?: return@withContext UpdateStickerResult.NotFound
         val packId = entity.packId
         val source = StickerBitmaps.loadSource(fileStore, packId, stickerId)
             ?: return@withContext UpdateStickerResult.NotFound
-        val image = StickerBitmaps.composite(source, mask)
+        val layers = edit.layers.filter { it !is Layer.Image || it.id in edit.images }
+        val effect = edit.effect?.takeUnless(QualityEffects::isIdentity)
+        val image = StickerBitmaps.render(renderer, source, edit.mask, layers, edit.images, effect)
 
         // Encode everything first: a sticker that cannot fit leaves the saved state untouched.
         val webp = when (val fit = encoder.encode(image)) {
@@ -203,14 +231,36 @@ class OfflineStickerRepository @Inject constructor(
             is FitResult.TooLarge -> return@withContext UpdateStickerResult.TooLarge(fit.smallestSize, fit.limitBytes)
         }
         val trayPng = if (packDao.get(packId)?.trayStickerId == stickerId) trayIconMaker.encode(image) else null
-        val maskPng = mask?.let(MaskBitmaps::encodePng)
+        val maskPng = edit.mask?.let(MaskBitmaps::encodePng)
 
         // New files get new names: the old ones stay valid until the DB points elsewhere.
         val revision = fileStore.newRevision()
         val webpFile = fileStore.stickerWebpFile(packId, stickerId, revision)
         val maskFile = maskPng?.let { fileStore.stickerMaskFile(packId, stickerId, revision) }
         val trayFile = trayPng?.let { fileStore.trayFile(packId, revision) }
-        val newFiles = listOfNotNull(webpFile, maskFile, trayFile)
+        val layerFiles = layers.filterIsInstance<Layer.Image>().map { layer ->
+            val pixels = edit.images.getValue(layer.id)
+            val src = fileStore.layerImageFile(packId, stickerId, layer.id)
+            val mask = pixels.mask?.takeUnless { it.isFullyOpaque }
+            LayerFiles(
+                layerId = layer.id,
+                source = src,
+                // A layer's source never changes, so an existing file is kept as it is.
+                sourcePng = if (src.isFile) null else pixels.bitmap.toPng(),
+                mask = mask?.let { fileStore.layerMaskFile(packId, stickerId, layer.id, revision) },
+                maskPng = mask?.let(MaskBitmaps::encodePng),
+            )
+        }
+        val savedLayers = layers.map { layer ->
+            if (layer !is Layer.Image) return@map layer
+            val files = layerFiles.first { it.layerId == layer.id }
+            layer.copy(path = files.source.path, maskPath = files.mask?.path)
+        }
+        val newFiles = listOfNotNull(webpFile, maskFile, trayFile) +
+            layerFiles.flatMap { listOfNotNull(it.source.takeIf { _ -> it.sourcePng != null }, it.mask) }
+        val keptPaths = (listOfNotNull(webpFile, maskFile) + layerFiles.flatMap { listOfNotNull(it.source, it.mask) })
+            .map { it.path }
+            .toSet()
 
         var result: UpdateStickerResult? = null
         // Files that are unreferenced once the transaction commits.
@@ -218,23 +268,39 @@ class OfflineStickerRepository @Inject constructor(
         try {
             withContext(NonCancellable) {
                 maskFile?.let { fileStore.writeAtomically(it, maskPng) }
+                layerFiles.forEach { files ->
+                    files.sourcePng?.let { fileStore.writeAtomically(files.source, it) }
+                    files.mask?.let { fileStore.writeAtomically(it, checkNotNull(files.maskPng)) }
+                }
                 fileStore.writeAtomically(webpFile, webp)
                 trayFile?.let { fileStore.writeAtomically(it, trayPng) }
             }
             atomically(onCommitted = { result = it }) {
                 // Re-read inside the transaction: the sticker may have been deleted meanwhile.
                 val current = stickerDao.get(stickerId) ?: return@atomically UpdateStickerResult.NotFound
-                stickerDao.updateRender(stickerId, maskFile?.path, keepBackground, webpFile.path)
+                stickerDao.updateContent(
+                    id = stickerId,
+                    maskPath = maskFile?.path,
+                    keepBackground = edit.keepBackground,
+                    layersJson = StikerinJson.encodeToString<List<Layer>>(savedLayers),
+                    effectJson = effect?.let { StikerinJson.encodeToString(it) },
+                    renderedPath = webpFile.path,
+                )
                 val oldTray = packDao.get(packId)?.trayIconPath
                 val trayUpdated = trayFile != null && packDao.updateTrayPath(packId, trayFile.path, stickerId) > 0
                 packDao.bumpVersion(packId, clock.now())
                 val staleTray = if (trayUpdated) oldTray?.takeIf { it != trayFile?.path } else trayFile?.path
-                unreferenced = listOf(current.maskPath, current.renderedPath, staleTray)
-                    .filter { it != webpFile.path && it != maskFile?.path }
+                // Old renders and masks, plus image-layer files of removed layers or old revisions.
+                unreferenced = (
+                    listOf(current.maskPath, current.renderedPath) +
+                        fileStore.layerFiles(packId, stickerId).map { it.path }
+                    ).filter { it != null && it !in keptPaths } + staleTray
                 UpdateStickerResult.Success(
                     current.toModel().copy(
                         maskPath = maskFile?.path,
-                        keepBackground = keepBackground,
+                        keepBackground = edit.keepBackground,
+                        layers = savedLayers,
+                        effect = effect,
                         renderedPath = webpFile.path,
                     ),
                 )
@@ -249,6 +315,15 @@ class OfflineStickerRepository @Inject constructor(
         }
         checkNotNull(result)
     }
+
+    private class LayerFiles(
+        val layerId: String,
+        val source: File,
+        /** Null when [source] already exists. */
+        val sourcePng: ByteArray?,
+        val mask: File?,
+        val maskPng: ByteArray?,
+    )
 
     private fun Bitmap.toPng(): ByteArray {
         val out = ByteArrayOutputStream()

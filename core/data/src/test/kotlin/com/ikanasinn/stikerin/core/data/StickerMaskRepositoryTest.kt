@@ -4,6 +4,7 @@ import android.graphics.Color
 import com.google.common.truth.Truth.assertThat
 import com.ikanasinn.stikerin.core.data.repository.AddStickerResult
 import com.ikanasinn.stikerin.core.data.repository.OfflineStickerRepository
+import com.ikanasinn.stikerin.core.data.repository.StickerEdit
 import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
 import com.ikanasinn.stikerin.core.database.RoomTransactionRunner
 import com.ikanasinn.stikerin.core.database.TransactionRunner
@@ -33,6 +34,9 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         return (stickers.addStaticSticker(pack.id, bitmap(Color.RED), listOf("😀")) as AddStickerResult.Success).sticker
     }
 
+    private suspend fun OfflineStickerRepository.updateMaskOnly(id: String, mask: AlphaMask?, keepBackground: Boolean) =
+        updateSticker(id, StickerEdit(mask, keepBackground))
+
     private suspend fun version(packId: String) = packs.observePack(packId).first()!!.pack.version
 
     @Test
@@ -52,7 +56,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val sticker = newSticker()
         val before = version(sticker.packId)
 
-        val result = stickers.updateMask(sticker.id, leftHalfMask(), keepBackground = false)
+        val result = stickers.updateMaskOnly(sticker.id, leftHalfMask(), keepBackground = false)
 
         val updated = (result as UpdateStickerResult.Success).sticker
         assertThat(updated.keepBackground).isFalse()
@@ -75,9 +79,9 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
     @Test
     fun updateMask_null_removesMaskFile_andRendersSource() = runTest(dispatcher) {
         val sticker = newSticker()
-        val masked = (stickers.updateMask(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
+        val masked = (stickers.updateMaskOnly(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
 
-        val cleared = (stickers.updateMask(sticker.id, null, keepBackground = true) as UpdateStickerResult.Success).sticker
+        val cleared = (stickers.updateMaskOnly(sticker.id, null, keepBackground = true) as UpdateStickerResult.Success).sticker
 
         assertThat(cleared.maskPath).isNull()
         assertThat(cleared.keepBackground).isTrue()
@@ -92,7 +96,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val before = version(sticker.packId)
         encoder.result = FitResult.TooLarge(smallestSize = 130_000, limitBytes = 102_400)
 
-        val result = stickers.updateMask(sticker.id, leftHalfMask(), false)
+        val result = stickers.updateMaskOnly(sticker.id, leftHalfMask(), false)
 
         assertThat(result).isEqualTo(UpdateStickerResult.TooLarge(130_000, 102_400))
         assertThat(version(sticker.packId)).isEqualTo(before)
@@ -101,7 +105,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
 
     @Test
     fun updateMask_missingSticker_isNotFound() = runTest(dispatcher) {
-        assertThat(stickers.updateMask("nope", null, true)).isEqualTo(UpdateStickerResult.NotFound)
+        assertThat(stickers.updateMaskOnly("nope", null, true)).isEqualTo(UpdateStickerResult.NotFound)
         assertThat(stickers.getEditable("nope")).isNull()
     }
 
@@ -110,7 +114,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val sticker = newSticker() // first sticker -> default tray source
         val trayCalls = trayMaker.calls
 
-        stickers.updateMask(sticker.id, leftHalfMask(), false)
+        stickers.updateMaskOnly(sticker.id, leftHalfMask(), false)
 
         assertThat(trayMaker.calls).isEqualTo(trayCalls + 1)
         assertThat(Color.alpha(trayMaker.lastBitmap!!.getPixel(500, 10))).isEqualTo(0)
@@ -122,7 +126,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val second = (stickers.addStaticSticker(first.packId, bitmap(), listOf("😂")) as AddStickerResult.Success).sticker
         val trayCalls = trayMaker.calls
 
-        stickers.updateMask(second.id, leftHalfMask(), false)
+        stickers.updateMaskOnly(second.id, leftHalfMask(), false)
 
         assertThat(trayMaker.calls).isEqualTo(trayCalls)
         assertThat(File(first.renderedPath!!).parentFile!!.list()!!.count { it.startsWith("tray") }).isEqualTo(1)
@@ -132,23 +136,23 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
     fun setTrayIconFromSticker_usesMaskedImage_andTrayThenFollowsThatSticker() = runTest(dispatcher) {
         val first = newSticker()
         val second = (stickers.addStaticSticker(first.packId, bitmap(), listOf("😂")) as AddStickerResult.Success).sticker
-        stickers.updateMask(second.id, leftHalfMask(), false)
+        stickers.updateMaskOnly(second.id, leftHalfMask(), false)
 
         assertThat(packs.setTrayIconFromSticker(first.packId, second.id)).isTrue()
         assertThat(Color.alpha(trayMaker.lastBitmap!!.getPixel(500, 10))).isEqualTo(0)
 
         // Now edits to the second sticker refresh the tray, edits to the first do not.
         val calls = trayMaker.calls
-        stickers.updateMask(first.id, leftHalfMask(), false)
+        stickers.updateMaskOnly(first.id, leftHalfMask(), false)
         assertThat(trayMaker.calls).isEqualTo(calls)
-        stickers.updateMask(second.id, null, true)
+        stickers.updateMaskOnly(second.id, null, true)
         assertThat(trayMaker.calls).isEqualTo(calls + 1)
     }
 
     @Test
     fun deleteSticker_removesMaskFileToo() = runTest(dispatcher) {
         val sticker = newSticker()
-        val masked = (stickers.updateMask(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
+        val masked = (stickers.updateMaskOnly(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
 
         stickers.deleteSticker(sticker.id)
 
@@ -159,8 +163,8 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
     fun updateMask_writesNewFiles_andDeletesReplacedOnesAfterCommit() = runTest(dispatcher) {
         val sticker = newSticker()
         val trayBefore = packs.observePack(sticker.packId).first()!!.pack.trayIconPath!!
-        val first = (stickers.updateMask(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
-        val second = (stickers.updateMask(sticker.id, AlphaMask(512, 512), false) as UpdateStickerResult.Success).sticker
+        val first = (stickers.updateMaskOnly(sticker.id, leftHalfMask(), false) as UpdateStickerResult.Success).sticker
+        val second = (stickers.updateMaskOnly(sticker.id, AlphaMask(512, 512), false) as UpdateStickerResult.Success).sticker
 
         assertThat(second.renderedPath).isNotEqualTo(first.renderedPath)
         assertThat(second.maskPath).isNotEqualTo(first.maskPath)
@@ -178,7 +182,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
     fun updateMask_failedCommit_keepsOldFilesAndRow() = runTest(dispatcher) {
         val sticker = newSticker()
         val failing = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer,
             object : TransactionRunner {
                 override suspend fun <T> run(block: suspend () -> T): T = throw IOException("disk full")
             },
@@ -187,7 +191,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val before = version(sticker.packId)
         val filesBefore = File(sticker.renderedPath!!).parentFile!!.list()!!.toSet()
 
-        val error = runCatching { failing.updateMask(sticker.id, leftHalfMask(), false) }.exceptionOrNull()
+        val error = runCatching { failing.updateMaskOnly(sticker.id, leftHalfMask(), false) }.exceptionOrNull()
         assertThat(error).isInstanceOf(IOException::class.java)
 
         val stored = packs.observePack(sticker.packId).first()!!
@@ -202,7 +206,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
         val sticker = newSticker()
         val dir = File(sticker.renderedPath!!).parentFile!!
         val racing = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer,
             object : TransactionRunner {
                 val real = RoomTransactionRunner(db)
                 override suspend fun <T> run(block: suspend () -> T): T {
@@ -214,7 +218,7 @@ class StickerMaskRepositoryTest : RepositoryTestBase() {
             dispatcher, clock,
         )
 
-        val result = racing.updateMask(sticker.id, leftHalfMask(), false)
+        val result = racing.updateMaskOnly(sticker.id, leftHalfMask(), false)
 
         assertThat(result).isEqualTo(UpdateStickerResult.NotFound)
         assertThat(dir.list()!!.filter { it.startsWith("mask_") || it.contains("_") && it.endsWith(".webp") }).isEmpty()

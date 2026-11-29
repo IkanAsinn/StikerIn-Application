@@ -3,9 +3,12 @@ package com.ikanasinn.stikerin.core.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.data.render.StickerRenderer
+import com.ikanasinn.stikerin.core.fonts.TypefaceResolver
 import com.ikanasinn.stikerin.core.data.repository.Clock
 import com.ikanasinn.stikerin.core.data.repository.OfflinePackRepository
 import com.ikanasinn.stikerin.core.data.repository.OfflineStickerRepository
@@ -58,6 +61,7 @@ abstract class RepositoryTestBase {
     protected val trayMaker = FakeTrayMaker()
     protected val clock = FakeClock()
     protected val dispatcher = UnconfinedTestDispatcher()
+    protected val renderer = StickerRenderer(TypefaceResolver { Typeface.DEFAULT })
     protected lateinit var packs: OfflinePackRepository
     protected lateinit var stickers: OfflineStickerRepository
 
@@ -69,10 +73,10 @@ abstract class RepositoryTestBase {
             .build()
         fileStore = FileStore(tempFolder.newFolder("packs"))
         packs = OfflinePackRepository(
-            db.packDao(), db.stickerDao(), fileStore, trayMaker, RoomTransactionRunner(db), dispatcher, clock,
+            db.packDao(), db.stickerDao(), fileStore, trayMaker, renderer, RoomTransactionRunner(db), dispatcher, clock,
         )
         stickers = OfflineStickerRepository(
-            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, RoomTransactionRunner(db), dispatcher, clock,
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, RoomTransactionRunner(db), dispatcher, clock,
         )
     }
 

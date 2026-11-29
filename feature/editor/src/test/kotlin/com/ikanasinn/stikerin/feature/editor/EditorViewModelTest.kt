@@ -211,10 +211,10 @@ class EditorViewModelTest {
             vm.save()
             assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
         }
-        val (id, mask, keepBackground) = stickers.maskUpdates.single()
+        val (id, edit) = stickers.updates.single()
         assertThat(id).isEqualTo("s1")
-        assertThat(mask!![SIZE - 1, 0]).isEqualTo(0)
-        assertThat(keepBackground).isFalse()
+        assertThat(edit.mask!![SIZE - 1, 0]).isEqualTo(0)
+        assertThat(edit.keepBackground).isFalse()
         assertThat(vm.uiState.value.hasChanges).isFalse()
     }
 
@@ -225,9 +225,9 @@ class EditorViewModelTest {
         vm.setAutoRemove(true)
         vm.setAutoRemove(false)
         vm.save()
-        val (_, mask, keepBackground) = stickers.maskUpdates.single()
-        assertThat(mask).isNull()
-        assertThat(keepBackground).isTrue()
+        val (_, edit) = stickers.updates.single()
+        assertThat(edit.mask).isNull()
+        assertThat(edit.keepBackground).isTrue()
     }
 
     @Test
@@ -263,7 +263,7 @@ class EditorViewModelTest {
             vm.discardAndClose()
             assertThat(awaitItem()).isEqualTo(EditorEvent.Close)
         }
-        assertThat(stickers.maskUpdates).isEmpty()
+        assertThat(stickers.updates).isEmpty()
     }
 
     @Test

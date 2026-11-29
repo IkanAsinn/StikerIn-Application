@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ikanasinn.stikerin.core.data.repository.StickerEdit
 import com.ikanasinn.stikerin.core.data.repository.StickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UpdateStickerResult
 import com.ikanasinn.stikerin.core.segmentation.AlphaMask
@@ -286,7 +287,7 @@ class EditorViewModel @Inject constructor(
             val error = try {
                 // A mask that keeps everything is the same as no mask.
                 val toSave = snapshot.mask.takeUnless { it.isFullyOpaque }
-                when (val result = stickerRepository.updateMask(stickerId, toSave, keepBackground = !snapshot.autoRemove)) {
+                when (val result = stickerRepository.updateSticker(stickerId, StickerEdit(toSave, keepBackground = !snapshot.autoRemove))) {
                     is UpdateStickerResult.Success -> null
                     UpdateStickerResult.NotFound -> EditorError.NotFound
                     is UpdateStickerResult.TooLarge -> EditorError.TooLarge(result.smallestSize, result.limitBytes)
