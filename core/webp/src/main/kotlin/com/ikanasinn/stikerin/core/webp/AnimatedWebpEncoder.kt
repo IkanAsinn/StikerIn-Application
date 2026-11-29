@@ -3,47 +3,57 @@ package com.ikanasinn.stikerin.core.webp
 import android.graphics.Bitmap
 import javax.inject.Inject
 
-/** A frame of an animation and how long it is shown. */
-class AnimationFrame(val bitmap: Bitmap, val durationMs: Int)
+/**
+ * Delivers frames on demand: called with increasing frame indices, it must pass each frame to
+ * `sink` in that order. Frames are not kept, so callers can render them one at a time instead
+ * of holding the whole animation in memory (200 frames at 512 px are about 200 MB).
+ */
+fun interface FrameStream {
+    fun frames(indices: List<Int>, sink: (Bitmap) -> Unit)
+}
 
 /** Encodes animated stickers. */
 interface AnimatedStickerEncoder {
     /**
-     * Encodes 512x512 [frames] (sampled at [sourceFps]) as an animated WebP no larger than
-     * [maxBytes], dropping quality, fps and finally frames as needed ([AnimatedSizeFitter]).
+     * Encodes [frameCount] frames sampled at [sourceFps] as an animated 512x512 WebP no larger
+     * than [maxBytes], lowering quality, fps and finally length as needed ([AnimatedSizeFitter]).
      */
     fun encode(
-        frames: List<Bitmap>,
+        frameCount: Int,
         sourceFps: Int,
+        frames: FrameStream,
         maxBytes: Int = StickerSpec.ANIMATED_MAX_BYTES,
     ): AnimatedFitResult
 
-    /** One encode at a fixed quality, for quick size estimates. */
-    fun encodeOnce(frames: List<AnimationFrame>, quality: Int): ByteArray
+    /** One encode of [plan] at a fixed quality, e.g. for a size estimate. */
+    fun encodeOnce(plan: FramePlan, quality: Int, frames: FrameStream): ByteArray
 }
 
 /** Animated WebP through libwebp's WebPAnimEncoder (JNI, see src/main/cpp). */
 class NativeAnimatedWebpEncoder @Inject constructor() : AnimatedStickerEncoder {
-    override fun encode(frames: List<Bitmap>, sourceFps: Int, maxBytes: Int): AnimatedFitResult {
-        require(frames.isNotEmpty()) { "No frames" }
-        val squares = frames.map { it.toSquare(StickerSpec.STICKER_SIZE_PX) }
-        return AnimatedSizeFitter.fit(squares.size, sourceFps, maxBytes) { plan, quality ->
-            encodeOnce(plan.indices.zip(plan.durationsMs) { i, ms -> AnimationFrame(squares[i], ms) }, quality)
-        }
-    }
+    override fun encode(frameCount: Int, sourceFps: Int, frames: FrameStream, maxBytes: Int): AnimatedFitResult =
+        AnimatedSizeFitter.fit(frameCount, sourceFps, maxBytes) { plan, quality -> encodeOnce(plan, quality, frames) }
 
-    override fun encodeOnce(frames: List<AnimationFrame>, quality: Int): ByteArray {
-        require(frames.isNotEmpty()) { "No frames" }
+    override fun encodeOnce(plan: FramePlan, quality: Int, frames: FrameStream): ByteArray {
+        require(plan.indices.isNotEmpty()) { "No frames" }
         loadLibrary()
-        val bitmaps = frames.map { it.bitmap.asArgb8888() }.toTypedArray()
-        val durations = IntArray(frames.size) { frames[it].durationMs }
-        return checkNotNull(nativeEncode(bitmaps, durations, quality.toFloat(), METHOD)) {
-            "Animated WebP encoding failed"
+        val size = StickerSpec.STICKER_SIZE_PX
+        val handle = nativeCreate(size, size, quality.toFloat(), METHOD)
+        check(handle != 0L) { "Cannot start the animated WebP encoder" }
+        try {
+            var index = 0
+            frames.frames(plan.indices) { bitmap ->
+                check(index < plan.durationsMs.size) { "Too many frames" }
+                val square = bitmap.toSquare(size)
+                check(nativeAdd(handle, square, plan.durationsMs[index])) { "Cannot add frame $index" }
+                index++
+            }
+            check(index == plan.indices.size) { "Expected ${plan.indices.size} frames, got $index" }
+            return checkNotNull(nativeFinish(handle)) { "Animated WebP encoding failed" }
+        } finally {
+            nativeRelease(handle)
         }
     }
-
-    private fun Bitmap.asArgb8888(): Bitmap =
-        if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false)
 
     companion object {
         /** libwebp's speed/size trade-off: 4 is its default, a good balance on phones. */
@@ -59,12 +69,12 @@ class NativeAnimatedWebpEncoder @Inject constructor() : AnimatedStickerEncoder {
             }
         }
 
-        @JvmStatic
-        private external fun nativeEncode(
-            frames: Array<Bitmap>,
-            durationsMs: IntArray,
-            quality: Float,
-            method: Int,
-        ): ByteArray?
+        @JvmStatic private external fun nativeCreate(width: Int, height: Int, quality: Float, method: Int): Long
+
+        @JvmStatic private external fun nativeAdd(handle: Long, bitmap: Bitmap, durationMs: Int): Boolean
+
+        @JvmStatic private external fun nativeFinish(handle: Long): ByteArray?
+
+        @JvmStatic private external fun nativeRelease(handle: Long)
     }
 }

@@ -81,6 +81,27 @@ int main(int argc, char** argv) {
     }
     stikerin_free(out.data);
 
+    // Streaming API: frames added one at a time; a zero duration is rejected.
+    StikerinAnimEncoder* e = stikerin_anim_new(W, H, 75.f, 4);
+    CHECK(e != NULL);
+    CHECK(stikerin_anim_add(e, rgba, W * 4, 0) < 0);
+    CHECK(stikerin_anim_finish(e, &out) < 0);  // no frames yet
+    CHECK(stikerin_anim_add(e, rgba, W * 4, 40) == 0);
+    CHECK(stikerin_anim_add(e, rgba + W * H * 4, W * 4, 60) == 0);
+    CHECK(stikerin_anim_finish(e, &out) == 0);
+    stikerin_anim_delete(e);
+    data.bytes = out.data;
+    data.size = out.size;
+    decoder = WebPAnimDecoderNew(&data, &options);
+    CHECK(decoder != NULL);
+    if (decoder) {
+        WebPAnimInfo info;
+        CHECK(WebPAnimDecoderGetInfo(decoder, &info));
+        CHECK(info.frame_count == 2);
+        WebPAnimDecoderDelete(decoder);
+    }
+    stikerin_free(out.data);
+
     if (failures == 0) printf("anim_encoder_test: OK\n");
     return failures == 0 ? 0 : 1;
 }

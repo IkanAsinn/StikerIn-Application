@@ -14,74 +14,99 @@ enum {
     ERR_ASSEMBLE = -6,
 };
 
-int stikerin_encode_animation(const uint8_t* rgba, int width, int height, int frame_count,
-                              const int* durations_ms, float quality, int method,
-                              StikerinWebpOutput* out) {
-    if (rgba == NULL || durations_ms == NULL || out == NULL || width <= 0 || height <= 0 ||
-        frame_count <= 0) {
-        return ERR_ARGS;
-    }
-    out->data = NULL;
-    out->size = 0;
+struct StikerinAnimEncoder {
+    WebPAnimEncoder* encoder;
+    WebPConfig config;
+    WebPPicture picture;
+    int width;
+    int height;
+    int timestamp;
+    int frames;
+};
+
+StikerinAnimEncoder* stikerin_anim_new(int width, int height, float quality, int method) {
+    if (width <= 0 || height <= 0) return NULL;
+    StikerinAnimEncoder* e = (StikerinAnimEncoder*)calloc(1, sizeof(StikerinAnimEncoder));
+    if (e == NULL) return NULL;
 
     WebPAnimEncoderOptions options;
-    if (!WebPAnimEncoderOptionsInit(&options)) return ERR_CONFIG;
+    if (!WebPAnimEncoderOptionsInit(&options) || !WebPConfigInit(&e->config) ||
+        !WebPPictureInit(&e->picture)) {
+        free(e);
+        return NULL;
+    }
     // Loop forever, like a GIF. Keyframes are left to libwebp.
     options.anim_params.loop_count = 0;
     options.allow_mixed = 0;
-
-    WebPConfig config;
-    if (!WebPConfigInit(&config)) return ERR_CONFIG;
-    config.lossless = 0;
-    config.quality = quality;
-    config.method = method;
-    // Smooth alpha keeps antialiased edges; the alpha plane itself stays lossless.
-    config.alpha_quality = 100;
-    if (!WebPValidateConfig(&config)) return ERR_CONFIG;
-
-    WebPAnimEncoder* encoder = WebPAnimEncoderNew(width, height, &options);
-    if (encoder == NULL) return ERR_ENCODER;
-
-    int result = 0;
-    WebPPicture picture;
-    if (!WebPPictureInit(&picture)) {
-        WebPAnimEncoderDelete(encoder);
-        return ERR_PICTURE;
+    e->config.lossless = 0;
+    e->config.quality = quality;
+    e->config.method = method;
+    // The alpha plane stays lossless so antialiased edges keep their shape.
+    e->config.alpha_quality = 100;
+    if (!WebPValidateConfig(&e->config)) {
+        free(e);
+        return NULL;
     }
-    picture.width = width;
-    picture.height = height;
-    picture.use_argb = 1;
-
-    const size_t stride = (size_t)width * 4;
-    const size_t frame_bytes = stride * (size_t)height;
-    int timestamp = 0;
-    for (int i = 0; i < frame_count && result == 0; ++i) {
-        if (!WebPPictureImportRGBA(&picture, rgba + frame_bytes * (size_t)i, (int)stride)) {
-            result = ERR_PICTURE;
-        } else if (!WebPAnimEncoderAdd(encoder, &picture, timestamp, &config)) {
-            result = ERR_FRAME;
-        }
-        timestamp += durations_ms[i];
+    e->encoder = WebPAnimEncoderNew(width, height, &options);
+    if (e->encoder == NULL) {
+        free(e);
+        return NULL;
     }
-    WebPPictureFree(&picture);
+    e->picture.width = width;
+    e->picture.height = height;
+    e->picture.use_argb = 1;
+    e->width = width;
+    e->height = height;
+    return e;
+}
 
+int stikerin_anim_add(StikerinAnimEncoder* e, const uint8_t* rgba, int stride, int duration_ms) {
+    if (e == NULL || rgba == NULL || stride < e->width * 4 || duration_ms <= 0) return ERR_ARGS;
+    if (!WebPPictureImportRGBA(&e->picture, rgba, stride)) return ERR_PICTURE;
+    if (!WebPAnimEncoderAdd(e->encoder, &e->picture, e->timestamp, &e->config)) return ERR_FRAME;
+    e->timestamp += duration_ms;
+    e->frames++;
+    return 0;
+}
+
+int stikerin_anim_finish(StikerinAnimEncoder* e, StikerinWebpOutput* out) {
+    if (e == NULL || out == NULL || e->frames == 0) return ERR_ARGS;
+    out->data = NULL;
+    out->size = 0;
     WebPData data;
     WebPDataInit(&data);
-    if (result == 0) {
-        // A NULL frame marks the end; its timestamp sets the last frame's duration.
-        if (!WebPAnimEncoderAdd(encoder, NULL, timestamp, NULL) ||
-            !WebPAnimEncoderAssemble(encoder, &data)) {
-            result = ERR_ASSEMBLE;
-        }
-    }
-    WebPAnimEncoderDelete(encoder);
-
-    if (result == 0) {
-        out->data = (uint8_t*)data.bytes;
-        out->size = data.size;
-    } else {
+    // A NULL frame marks the end; its timestamp sets the last frame's duration.
+    if (!WebPAnimEncoderAdd(e->encoder, NULL, e->timestamp, NULL) ||
+        !WebPAnimEncoderAssemble(e->encoder, &data)) {
         WebPDataClear(&data);
+        return ERR_ASSEMBLE;
     }
+    out->data = (uint8_t*)data.bytes;
+    out->size = data.size;
+    return 0;
+}
+
+void stikerin_anim_delete(StikerinAnimEncoder* e) {
+    if (e == NULL) return;
+    WebPPictureFree(&e->picture);
+    WebPAnimEncoderDelete(e->encoder);
+    free(e);
+}
+
+int stikerin_encode_animation(const uint8_t* rgba, int width, int height, int frame_count,
+                              const int* durations_ms, float quality, int method,
+                              StikerinWebpOutput* out) {
+    if (rgba == NULL || durations_ms == NULL || out == NULL || frame_count <= 0) return ERR_ARGS;
+    StikerinAnimEncoder* e = stikerin_anim_new(width, height, quality, method);
+    if (e == NULL) return ERR_ENCODER;
+    const size_t stride = (size_t)width * 4;
+    int result = 0;
+    for (int i = 0; i < frame_count && result == 0; ++i) {
+        result = stikerin_anim_add(e, rgba + stride * (size_t)height * (size_t)i, (int)stride,
+                                   durations_ms[i]);
+    }
+    if (result == 0) result = stikerin_anim_finish(e, out);
+    stikerin_anim_delete(e);
     return result;
 }
 
