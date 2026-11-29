@@ -46,4 +46,29 @@ class MaskHistoryTest {
         assertThat(history.canUndo).isFalse()
         assertThat(history.canRedo).isFalse()
     }
+
+    @Test
+    fun discardLast_rightAfterPush_restoresRedo() {
+        val history = MaskHistory<String>()
+        history.push("a")
+        history.undo("b") // redo holds "b"
+        history.push("a") // a stroke starts: redo cleared
+        assertThat(history.canRedo).isFalse()
+
+        assertThat(history.discardLast()).isEqualTo("a") // the stroke became a pinch
+
+        assertThat(history.canUndo).isFalse()
+        assertThat(history.redo("a")).isEqualTo("b")
+    }
+
+    @Test
+    fun discardLast_rightAfterPush_restoresDroppedOldest() {
+        val history = MaskHistory<Int>(limit = 2)
+        history.push(1)
+        history.push(2)
+        history.push(3) // drops 1
+        history.discardLast()
+        assertThat(history.undo(9)).isEqualTo(2)
+        assertThat(history.undo(2)).isEqualTo(1)
+    }
 }
