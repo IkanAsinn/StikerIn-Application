@@ -5,17 +5,19 @@
     <string name="picker_crop_area">Area potong 512×512</string>
     <string name="picker_fit">Pas</string>
     <string name="picker_fill">Penuh</string>
-    <string name="picker_change_photo">Ganti foto</string>
+    <string name="picker_change_photo">Ganti foto atau video</string>
     <string name="picker_save">Simpan ke pack</string>
     <string name="picker_choose_pack_title">Simpan ke pack</string>
     <string name="picker_pack_count">%1$d / %2$d stiker</string>
     <string name="picker_new_pack">Buat pack baru</string>
     <string name="picker_new_pack_title">Pack baru</string>
     <string name="picker_new_pack_confirm">Buat dan simpan</string>
-    <string name="picker_error_decode">Foto tidak bisa dibuka. Coba foto lain.</string>
+    <string name="picker_error_decode">File tidak bisa dibuka. Coba foto, GIF, atau video lain.</string>
     <string name="picker_error_too_large">Stiker masih %1$d KB setelah dikompres (maksimal %2$d KB).</string>
     <string name="picker_error_pack_full">Pack sudah berisi 30 stiker.</string>
     <string name="picker_error_pack_missing">Pack tidak ditemukan.</string>
     <string name="picker_error_wrong_type">Pack animasi tidak bisa diisi stiker statis.</string>
+    <string name="picker_error_wrong_type_animated">Pack statis tidak bisa diisi stiker animasi.</string>
+    <string name="picker_animated_hint">Stiker animasi: 4 detik pertama dipakai dan latar asli dipertahankan. Atur potongan dan fps di tab Animasi.</string>
     <string name="picker_error_save_failed">Stiker gagal disimpan. Pastikan penyimpanan HP masih cukup, lalu coba lagi.</string>
 </resources>

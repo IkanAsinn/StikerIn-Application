@@ -18,6 +18,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class NewStickerViewModelTest {
@@ -28,6 +29,10 @@ class NewStickerViewModelTest {
         var fail = false
         var renderError: Throwable? = null
         val renders = mutableListOf<CropState>()
+        /** When set, [open] returns it instead of decoding a still image. */
+        var animated: PickedMedia.Animated? = null
+        override fun open(uri: Uri): PickedMedia = animated ?: PickedMedia.Still(decode(uri))
+
         override fun decode(uri: Uri, maxSide: Int): Bitmap {
             if (fail) error("cannot decode")
             return Bitmap.createBitmap(1000, 500, Bitmap.Config.ARGB_8888)
@@ -122,6 +127,55 @@ class NewStickerViewModelTest {
             assertThat(awaitItem()).isEmpty()
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    private fun pickVideo() {
+        images.animated = PickedMedia.Animated(
+            File("/cache/source.video"), isGif = false, firstFrame = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888), durationMs = 12_000,
+        )
+    }
+
+    @Test
+    fun pickVideo_showsFirstFrame_andSavesAsAnimatedWithCrop() = runTest {
+        packs.packs.value = listOf(PackWithStickers(testPack("p1").copy(isAnimated = true), emptyList()))
+        pickVideo()
+        val vm = viewModel("p1")
+        vm.onImagePicked(uri)
+        assertThat(vm.uiState.value.isAnimated).isTrue()
+        assertThat(vm.uiState.value.image!!.width).isEqualTo(640)
+        vm.onGesture(0f, 0f, 0.1f, 0f, 1.5f)
+        vm.setEmojis(listOf("🔥"))
+        val crop = vm.uiState.value.crop
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(NewStickerEvent.Saved("p1", "a1"))
+        }
+        val added = stickers.addedAnimated.single()
+        assertThat(added.file).isEqualTo(File("/cache/source.video"))
+        assertThat(added.isGif).isFalse()
+        assertThat(added.crop).isEqualTo(crop)
+        assertThat(stickers.added).isEmpty()
+        assertThat(images.renders).isEmpty()
+    }
+
+    @Test
+    fun packChoices_followPickedKind_andNewPackIsAnimated() = runTest {
+        packs.packs.value = listOf(
+            PackWithStickers(testPack("p1"), emptyList()),
+            PackWithStickers(testPack("anim").copy(isAnimated = true), emptyList()),
+        )
+        pickVideo()
+        val vm = viewModel(packId = null)
+        vm.packChoices.test {
+            assertThat(awaitItem().map { it.id }).containsExactly("p1")
+            vm.onImagePicked(uri)
+            assertThat(awaitItem().map { it.id }).containsExactly("anim")
+            cancelAndIgnoreRemainingEvents()
+        }
+        vm.setEmojis(listOf("😀"))
+        vm.createPackAndSave("Baru", "Tim")
+        assertThat(packs.packs.value.last().pack.isAnimated).isTrue()
+        assertThat(stickers.addedAnimated).hasSize(1)
     }
 
     @Test

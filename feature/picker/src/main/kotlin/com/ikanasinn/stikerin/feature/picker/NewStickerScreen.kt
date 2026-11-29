@@ -87,7 +87,7 @@ fun NewStickerScreen(
         if (uri != null) viewModel.onImagePicked(uri) else if (currentState.image == null) onClose()
     }
     val launchPicker = {
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
     LaunchedEffect(Unit) {
         if (!pickerLaunched) {
@@ -147,6 +147,13 @@ fun NewStickerScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (state.isAnimated) {
+                Text(
+                    stringResource(R.string.picker_animated_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SecondaryButton(
                     stringResource(R.string.picker_fit),
@@ -171,7 +178,7 @@ fun NewStickerScreen(
             )
             state.error?.let { error ->
                 Text(
-                    errorText(error),
+                    errorText(error, state.isAnimated),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -252,11 +259,13 @@ private fun CropViewport(
 }
 
 @Composable
-private fun errorText(error: NewStickerError): String = when (error) {
+private fun errorText(error: NewStickerError, animated: Boolean): String = when (error) {
     NewStickerError.Decode -> stringResource(R.string.picker_error_decode)
     NewStickerError.PackFull -> stringResource(R.string.picker_error_pack_full)
     NewStickerError.PackMissing -> stringResource(R.string.picker_error_pack_missing)
-    NewStickerError.WrongPackType -> stringResource(R.string.picker_error_wrong_type)
+    NewStickerError.WrongPackType -> stringResource(
+        if (animated) R.string.picker_error_wrong_type_animated else R.string.picker_error_wrong_type,
+    )
     NewStickerError.SaveFailed -> stringResource(R.string.picker_error_save_failed)
     is NewStickerError.TooLarge ->
         stringResource(R.string.picker_error_too_large, (error.sizeBytes + 1023) / 1024, error.limitBytes / 1024)
