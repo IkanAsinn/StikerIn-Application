@@ -85,6 +85,15 @@ class GifDecoderTest {
     }
 
     @Test
+    fun rejectsScreensAboveTheCap() {
+        fun header(width: Int, height: Int) = "GIF89a".toByteArray() + byteArrayOf(
+            width.toByte(), (width shr 8).toByte(), height.toByte(), (height shr 8).toByte(), 0, 0, 0,
+        ) + byteArrayOf(0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0, 0x3B) // one 1x1 frame
+        assertThrows(GifFormatException::class.java) { GifDecoder(header(2049, 2048)).info() }
+        assertThat(GifDecoder(header(2048, 2048)).info().width).isEqualTo(2048)
+    }
+
+    @Test
     fun shortDelays_areShownAsBrowsersDo() {
         assertThat(GifDecoder.normalizeDelay(0)).isEqualTo(100)
         assertThat(GifDecoder.normalizeDelay(10)).isEqualTo(100)

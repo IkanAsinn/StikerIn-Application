@@ -315,8 +315,11 @@ class GifDecoder(private val data: ByteArray) {
         private const val DISPOSE_BACKGROUND = 2
         private const val DISPOSE_PREVIOUS = 3
 
-        /** 4096 x 4096: anything larger is not a sticker source and would exhaust memory. */
-        const val MAX_PIXELS = 4096L * 4096L
+        /**
+         * 2048 x 2048: an open GIF holds the canvas, a copy for disposal, the index buffer and
+         * a frame bitmap (about 50 MB at this size). Larger is not a sticker source.
+         */
+        const val MAX_PIXELS = 2048L * 2048L
 
         /** Browsers show delays of 0–10 ms as 100 ms; GIFs made for the web rely on it. */
         fun normalizeDelay(delayMs: Int): Int = if (delayMs <= 10) 100 else delayMs
