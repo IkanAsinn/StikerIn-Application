@@ -40,4 +40,17 @@ interface PackDao {
 
     @Query("UPDATE packs SET version = version + 1, updated_at = :now WHERE id = :id")
     suspend fun bumpVersion(id: String, now: Long)
+
+    /** Partial updates bump `version` in SQL so a concurrent write never rolls it back. */
+    @Query(
+        "UPDATE packs SET name = :name, author = :author, version = version + 1, updated_at = :now WHERE id = :id",
+    )
+    suspend fun updateInfo(id: String, name: String, author: String, now: Long)
+
+    @Query("UPDATE packs SET tray_icon_path = :path, version = version + 1, updated_at = :now WHERE id = :id")
+    suspend fun setTrayIcon(id: String, path: String, now: Long): Int
+
+    /** Sets the tray icon only if the pack has none; returns the number of rows changed. */
+    @Query("UPDATE packs SET tray_icon_path = :path WHERE id = :id AND tray_icon_path IS NULL")
+    suspend fun setTrayIconIfMissing(id: String, path: String): Int
 }

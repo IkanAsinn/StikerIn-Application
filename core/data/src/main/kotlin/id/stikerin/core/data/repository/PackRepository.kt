@@ -64,15 +64,7 @@ class OfflinePackRepository @Inject constructor(
     }
 
     override suspend fun updatePackInfo(id: String, name: String, author: String) = withContext(io) {
-        val pack = packDao.get(id) ?: return@withContext
-        packDao.update(
-            pack.copy(
-                name = name.trim(),
-                author = author.trim(),
-                version = pack.version + 1,
-                updatedAt = clock.now(),
-            ),
-        )
+        packDao.updateInfo(id, name.trim(), author.trim(), clock.now())
     }
 
     override suspend fun deletePack(id: String) = withContext(io) {
@@ -82,7 +74,7 @@ class OfflinePackRepository @Inject constructor(
 
     override suspend fun setTrayIconFromSticker(packId: String, stickerId: String): Boolean =
         withContext(io) {
-            val pack = packDao.get(packId) ?: return@withContext false
+            if (packDao.get(packId) == null) return@withContext false
             val sticker = stickerDao.get(stickerId)?.takeIf { it.packId == packId }
                 ?: return@withContext false
             val source = fileStore.stickerSourceFile(packId, sticker.id)
@@ -90,14 +82,8 @@ class OfflinePackRepository @Inject constructor(
             val png = trayIconMaker.encode(bitmap) ?: return@withContext false
             val tray = fileStore.trayFile(packId)
             fileStore.writeAtomically(tray, png)
-            packDao.update(
-                pack.copy(
-                    trayIconPath = tray.path,
-                    version = pack.version + 1,
-                    updatedAt = clock.now(),
-                ),
-            )
-            true
+            // Partial update: the decode/encode above is slow, so never write back a stale row.
+            packDao.setTrayIcon(packId, tray.path, clock.now()) > 0
         }
 
     override fun getPacksBlocking(): List<PackWithStickers> =

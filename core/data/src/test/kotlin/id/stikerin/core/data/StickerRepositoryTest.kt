@@ -5,6 +5,7 @@ import id.stikerin.core.data.repository.AddStickerResult
 import id.stikerin.core.model.StickerSource
 import id.stikerin.core.webp.FitResult
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,5 +119,59 @@ class StickerRepositoryTest : RepositoryTestBase() {
         val pack = packs.createPack("A", "B")
         stickers.addStaticSticker(pack.id, bitmap(), listOf("😀"))
         stickers.reorder(pack.id, listOf("other"))
+    }
+
+    @Test
+    fun addStaticSticker_keepsPackChangesMadeWhileEncoding() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B")
+        encoder.duringEncode = { runBlocking { packs.updatePackInfo(pack.id, "Renamed", "C") } }
+
+        stickers.addStaticSticker(pack.id, bitmap(), listOf("😀"))
+
+        val stored = packs.observePack(pack.id).first()!!.pack
+        assertThat(stored.name).isEqualTo("Renamed")
+        assertThat(stored.author).isEqualTo("C")
+        // Rename (+1) and the new sticker (+1) both count, nothing is rolled back.
+        assertThat(stored.version).isEqualTo(3)
+    }
+
+    @Test
+    fun addStaticSticker_packFilledWhileEncoding_isRejectedAndLeavesNoFiles() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B")
+        repeat(29) { stickers.addStaticSticker(pack.id, bitmap(), listOf("😀")) }
+        val filesBefore = fileStore.packDir(pack.id).list()!!.toSet()
+        encoder.duringEncode = {
+            encoder.duringEncode = {}
+            runBlocking { stickers.addStaticSticker(pack.id, bitmap(), listOf("😂")) }
+        }
+
+        val result = stickers.addStaticSticker(pack.id, bitmap(), listOf("😀"))
+
+        assertThat(result).isEqualTo(AddStickerResult.PackFull)
+        assertThat(packs.observePack(pack.id).first()!!.stickers).hasSize(30)
+        // Only the concurrent sticker's two files were added.
+        assertThat(fileStore.packDir(pack.id).list()!!.toSet() - filesBefore).hasSize(2)
+    }
+
+    @Test
+    fun addStaticSticker_packDeletedWhileEncoding_returnsNotFound() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B")
+        encoder.duringEncode = { runBlocking { packs.deletePack(pack.id) } }
+
+        val result = stickers.addStaticSticker(pack.id, bitmap(), listOf("😀"))
+
+        assertThat(result).isEqualTo(AddStickerResult.PackNotFound)
+        assertThat(fileStore.packDir(pack.id).listFiles().orEmpty()).isEmpty()
+    }
+
+    @Test
+    fun setTrayIconFromSticker_bumpsVersionFromCurrentRow() = runTest(dispatcher) {
+        val pack = packs.createPack("A", "B")
+        val sticker = (stickers.addStaticSticker(pack.id, bitmap(), listOf("😀")) as AddStickerResult.Success).sticker
+        val before = packs.observePack(pack.id).first()!!.pack.version
+
+        assertThat(packs.setTrayIconFromSticker(pack.id, sticker.id)).isTrue()
+
+        assertThat(packs.observePack(pack.id).first()!!.pack.version).isEqualTo(before + 1)
     }
 }

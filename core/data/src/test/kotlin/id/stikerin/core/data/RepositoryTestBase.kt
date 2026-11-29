@@ -9,6 +9,7 @@ import id.stikerin.core.data.file.FileStore
 import id.stikerin.core.data.repository.Clock
 import id.stikerin.core.data.repository.OfflinePackRepository
 import id.stikerin.core.data.repository.OfflineStickerRepository
+import id.stikerin.core.database.RoomTransactionRunner
 import id.stikerin.core.database.StikerinDatabase
 import id.stikerin.core.webp.FitResult
 import id.stikerin.core.webp.StaticStickerEncoder
@@ -22,8 +23,11 @@ import org.junit.rules.TemporaryFolder
 class FakeEncoder : StaticStickerEncoder {
     var result: FitResult = FitResult.Success(ByteArray(2_000) { 7 }, quality = 90)
     var calls = 0
+    /** Runs while "encoding", to simulate other writes happening during the slow step. */
+    var duringEncode: () -> Unit = {}
     override fun encode(bitmap: Bitmap, maxBytes: Int): FitResult {
         calls++
+        duringEncode()
         return result
     }
 }
@@ -61,7 +65,9 @@ abstract class RepositoryTestBase {
             .build()
         fileStore = FileStore(tempFolder.newFolder("packs"))
         packs = OfflinePackRepository(db.packDao(), db.stickerDao(), fileStore, trayMaker, dispatcher, clock)
-        stickers = OfflineStickerRepository(db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, dispatcher, clock)
+        stickers = OfflineStickerRepository(
+            db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, RoomTransactionRunner(db), dispatcher, clock,
+        )
     }
 
     @After

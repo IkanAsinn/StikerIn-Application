@@ -7,7 +7,9 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import id.stikerin.core.database.RoomTransactionRunner
 import id.stikerin.core.database.StikerinDatabase
+import id.stikerin.core.database.TransactionRunner
 import id.stikerin.core.database.dao.PackDao
 import id.stikerin.core.database.dao.StickerDao
 import javax.inject.Singleton
@@ -25,4 +27,7 @@ object DatabaseModule {
 
     @Provides
     fun provideStickerDao(db: StikerinDatabase): StickerDao = db.stickerDao()
+
+    @Provides
+    fun provideTransactionRunner(db: StikerinDatabase): TransactionRunner = RoomTransactionRunner(db)
 }
