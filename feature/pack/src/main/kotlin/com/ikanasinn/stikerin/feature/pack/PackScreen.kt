@@ -85,6 +85,7 @@ import java.io.File
 fun PackScreen(
     onBack: () -> Unit,
     onAddSticker: (packId: String) -> Unit,
+    onEditSticker: (stickerId: String) -> Unit,
     viewModel: PackViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -118,6 +119,7 @@ fun PackScreen(
         snackbar = snackbar,
         onBack = onBack,
         onAddSticker = { onAddSticker(viewModel.packId) },
+        onEditSticker = onEditSticker,
         onRename = viewModel::updateInfo,
         onDeletePack = viewModel::deletePack,
         onDeleteSticker = viewModel::deleteSticker,
@@ -166,6 +168,7 @@ internal fun PackContent(
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
     onAddSticker: () -> Unit,
+    onEditSticker: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDeletePack: () -> Unit,
     onDeleteSticker: (String) -> Unit,
@@ -278,6 +281,7 @@ internal fun PackContent(
                 sticker = success.stickers[index],
                 number = index + 1,
                 onEmojisChange = { onEmojisChange(id, it) },
+                onEdit = { openStickerId = null; onEditSticker(id) },
                 onSetTray = { openStickerId = null; onSetTray(id) },
                 onDelete = { openStickerId = null; onDeleteSticker(id) },
                 onDismiss = { openStickerId = null },

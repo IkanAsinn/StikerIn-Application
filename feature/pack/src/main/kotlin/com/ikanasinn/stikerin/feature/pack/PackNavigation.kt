@@ -11,8 +11,9 @@ data class PackRoute(val packId: String)
 fun NavGraphBuilder.packScreen(
     onBack: () -> Unit,
     onAddSticker: (packId: String) -> Unit,
+    onEditSticker: (stickerId: String) -> Unit,
 ) {
     composable<PackRoute> {
-        PackScreen(onBack = onBack, onAddSticker = onAddSticker)
+        PackScreen(onBack = onBack, onAddSticker = onAddSticker, onEditSticker = onEditSticker)
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ internal fun StickerSheet(
     sticker: Sticker,
     number: Int,
     onEmojisChange: (List<String>) -> Unit,
+    onEdit: () -> Unit,
     onSetTray: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -84,6 +86,12 @@ internal fun StickerSheet(
                         onEmojisChange(updated)
                     }
                 },
+            )
+            SecondaryButton(
+                text = stringResource(R.string.pack_sticker_edit),
+                onClick = onEdit,
+                icon = Icons.Outlined.Edit,
+                modifier = Modifier.fillMaxWidth(),
             )
             SecondaryButton(
                 text = stringResource(R.string.pack_sticker_set_tray),

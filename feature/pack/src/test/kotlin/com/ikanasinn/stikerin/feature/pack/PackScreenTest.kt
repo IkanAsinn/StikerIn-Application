@@ -3,6 +3,7 @@ package com.ikanasinn.stikerin.feature.pack
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.google.common.truth.Truth.assertThat
@@ -21,7 +22,12 @@ class PackScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun render(inWhatsApp: Boolean, onAdd: () -> Unit = {}, onWhatsApp: () -> Unit = {}) {
+    private fun render(
+        inWhatsApp: Boolean,
+        onAdd: () -> Unit = {},
+        onWhatsApp: () -> Unit = {},
+        onEdit: (String) -> Unit = {},
+    ) {
         compose.setContent {
             StikerinTheme {
                 PackContent(
@@ -32,7 +38,7 @@ class PackScreenTest {
                         isBusy = false,
                     ),
                     snackbar = SnackbarHostState(),
-                    onBack = {}, onAddSticker = onAdd, onRename = { _, _ -> }, onDeletePack = {},
+                    onBack = {}, onAddSticker = onAdd, onEditSticker = onEdit, onRename = { _, _ -> }, onDeletePack = {},
                     onDeleteSticker = {}, onEmojisChange = { _, _ -> }, onSetTray = {}, onReorder = {},
                     onAddToWhatsApp = onWhatsApp,
                 )
@@ -55,5 +61,14 @@ class PackScreenTest {
     fun packAlreadyInWhatsApp_showsUpdateLabel() {
         render(inWhatsApp = true)
         compose.onNodeWithText("Perbarui di WhatsApp").assertIsDisplayed()
+    }
+
+    @Test
+    fun stickerSheet_editOpensEditor() {
+        var edited: String? = null
+        render(inWhatsApp = false, onEdit = { edited = it })
+        compose.onNodeWithContentDescription("Stiker 2, emoji 😀").performClick()
+        compose.onNodeWithText("Edit stiker").performClick()
+        assertThat(edited).isEqualTo("s1")
     }
 }
