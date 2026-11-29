@@ -34,6 +34,8 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:webp"))
     implementation(project(":core:whatsapp"))
+    implementation(project(":core:segmentation"))
+    implementation(project(":feature:editor"))
     implementation(project(":feature:home"))
     implementation(project(":feature:pack"))
     implementation(project(":feature:picker"))

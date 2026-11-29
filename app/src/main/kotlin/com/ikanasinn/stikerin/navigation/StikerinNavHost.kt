@@ -3,6 +3,8 @@ package com.ikanasinn.stikerin.navigation
 import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
+import com.ikanasinn.stikerin.feature.editor.EditorRoute
+import com.ikanasinn.stikerin.feature.editor.editorScreen
 import com.ikanasinn.stikerin.feature.home.HomeRoute
 import com.ikanasinn.stikerin.feature.home.homeScreen
 import com.ikanasinn.stikerin.feature.pack.PackRoute
@@ -24,20 +26,26 @@ fun StikerinNavHost() {
         packScreen(
             onBack = { navController.popBackStack() },
             onAddSticker = { navController.navigate(NewStickerRoute(it)) },
+            onEditSticker = { navController.navigate(EditorRoute(it)) },
         )
         newStickerScreen(
             onClose = { navController.popBackStack() },
-            onSaved = { route, packId ->
-                if (route.packId != null) {
-                    // Opened from the pack screen: go back to it.
-                    navController.popBackStack()
-                } else {
+            onSaved = { route, packId, stickerId ->
+                // Continue straight to the editor so the background is removed right away.
+                // Closing the editor then lands on the pack screen.
+                if (route.packId == null) {
                     navController.navigate(PackRoute(packId)) {
+                        popUpTo<NewStickerRoute> { inclusive = true }
+                    }
+                    navController.navigate(EditorRoute(stickerId, autoRemove = true))
+                } else {
+                    navController.navigate(EditorRoute(stickerId, autoRemove = true)) {
                         popUpTo<NewStickerRoute> { inclusive = true }
                     }
                 }
             },
         )
+        editorScreen(onDone = { navController.popBackStack() })
         settingsScreen(onBack = { navController.popBackStack() })
     }
 }
