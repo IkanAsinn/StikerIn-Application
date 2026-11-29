@@ -12,4 +12,5 @@ dependencies {
     implementation(project(":core:data"))
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.robolectric)
+    testImplementation(project(":core:testing"))
 }

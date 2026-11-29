@@ -34,8 +34,12 @@ class StickerContentProvider : ContentProvider() {
     private lateinit var authority: String
     private val matcher = UriMatcher(UriMatcher.NO_MATCH)
 
+    /** Set by tests; production code resolves the repository through Hilt. */
+    @androidx.annotation.VisibleForTesting
+    internal var repositoryOverride: PackRepository? = null
+
     private val repository: PackRepository by lazy {
-        EntryPointAccessors.fromApplication(
+        repositoryOverride ?: EntryPointAccessors.fromApplication(
             requireNotNull(context).applicationContext,
             ProviderEntryPoint::class.java,
         ).packRepository()
