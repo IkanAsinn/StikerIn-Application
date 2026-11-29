@@ -39,7 +39,7 @@ class HomeScreenTest {
                     onOpenPack = { opened = it },
                     onNewSticker = { newSticker++ },
                     onOpenSettings = {},
-                    onCreatePack = { _, _ -> },
+                    onCreatePack = { _, _, _ -> },
                 )
             }
         }
@@ -55,20 +55,21 @@ class HomeScreenTest {
 
     @Test
     fun emptyState_opensCreatePackDialog() {
-        var created: Pair<String, String>? = null
+        var created: Triple<String, String, Boolean>? = null
         compose.setContent {
             StikerinTheme(darkTheme = true) {
                 HomeContent(
                     state = HomeUiState.Success(emptyList(), defaultAuthor = "Saya"),
                     onOpenPack = {}, onNewSticker = {}, onOpenSettings = {},
-                    onCreatePack = { n, a -> created = n to a },
+                    onCreatePack = { n, a, animated -> created = Triple(n, a, animated) },
                 )
             }
         }
         compose.onNodeWithText("Belum ada pack").assertIsDisplayed()
         compose.onAllNodesWithText("Pack baru")[0].performClick()
         compose.onNode(hasSetTextAction() and hasText("Nama pack")).performTextInput("Gokil")
+        compose.onNodeWithText("Animasi").performClick()
         compose.onNodeWithText("Buat").performClick()
-        assertThat(created).isEqualTo("Gokil" to "Saya")
+        assertThat(created).isEqualTo(Triple("Gokil", "Saya", true))
     }
 }
