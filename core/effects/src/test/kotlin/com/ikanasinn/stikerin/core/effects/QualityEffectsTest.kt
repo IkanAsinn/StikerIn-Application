@@ -50,6 +50,24 @@ class QualityEffectsTest {
     }
 
     @Test
+    fun jpeg_doesNotDarkenEdgesNextToTransparency() {
+        // A white square on a transparent background: the old black fill gave its edge a dark halo.
+        val size = 128
+        val pixels = IntArray(size * size) { i ->
+            val x = i % size
+            val y = i / size
+            if (x in 37..90 && y in 37..90) Color.WHITE else Color.TRANSPARENT
+        }
+        val source = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+
+        val out = QualityEffects.apply(source, effect(res = size, q = 5)).pixels()
+
+        val visible = out.filter { it ushr 24 == 255 }
+        assertThat(visible).isNotEmpty()
+        visible.forEach { assertThat(Color.red(it) + Color.green(it) + Color.blue(it)).isAtLeast(3 * 200) }
+    }
+
+    @Test
     fun jpeg_lowQuality_changesPixels_highQualityDoesNot() {
         val source = sample()
         val crushed = QualityEffects.apply(source, effect(q = 5)).pixels()

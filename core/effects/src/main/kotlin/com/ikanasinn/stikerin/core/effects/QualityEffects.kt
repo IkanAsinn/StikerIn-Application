@@ -22,6 +22,7 @@ object QualityEffects {
         small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
 
         val (alpha, rgb) = PixelOps.splitAlpha(pixels)
+        PixelOps.fillTransparent(alpha, rgb)
         val crushed = JpegCrush.apply(rgb, small.width, small.height, effect.jpegQuality)
         PixelOps.saturate(crushed, effect.saturation.coerceIn(MIN_SATURATION, MAX_SATURATION))
         PixelOps.addNoise(crushed, effect.noise, seed)

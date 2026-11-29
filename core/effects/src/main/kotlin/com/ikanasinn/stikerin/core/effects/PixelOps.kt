@@ -56,6 +56,31 @@ object PixelOps {
         return alpha to rgb
     }
 
+    /**
+     * Gives fully transparent pixels of [rgb] the alpha-weighted average colour of the visible
+     * ones, so lossy compression does not bleed black (the colour of empty pixels) into edges.
+     * Does nothing when no pixel is visible.
+     */
+    fun fillTransparent(alpha: ByteArray, rgb: IntArray) {
+        require(alpha.size == rgb.size) { "Alpha and RGB sizes differ" }
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var weight = 0L
+        for (i in rgb.indices) {
+            val a = alpha[i].toLong() and 0xFF
+            if (a == 0L) continue
+            val p = rgb[i]
+            r += ((p shr 16) and 0xFF) * a
+            g += ((p shr 8) and 0xFF) * a
+            b += (p and 0xFF) * a
+            weight += a
+        }
+        if (weight == 0L) return
+        val fill = ALPHA or ((r / weight).toInt() shl 16) or ((g / weight).toInt() shl 8) or (b / weight).toInt()
+        for (i in rgb.indices) if (alpha[i].toInt() == 0) rgb[i] = fill
+    }
+
     /** The inverse of [splitAlpha]. */
     fun joinAlpha(alpha: ByteArray, rgb: IntArray): IntArray {
         require(alpha.size == rgb.size) { "Alpha and RGB sizes differ" }

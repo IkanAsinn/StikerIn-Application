@@ -66,4 +66,24 @@ class PixelOpsTest {
         assertThat(rgb.all { it ushr 24 == 255 }).isTrue()
         assertThat(PixelOps.joinAlpha(alpha, rgb)).isEqualTo(pixels)
     }
+
+    @Test
+    fun fillTransparent_usesAverageOfVisiblePixels() {
+        val pixels = intArrayOf(argb(0, 0, 0, 0), argb(255, 200, 100, 0), argb(255, 100, 100, 200), argb(0, 0, 0, 0))
+        val (alpha, rgb) = PixelOps.splitAlpha(pixels)
+
+        PixelOps.fillTransparent(alpha, rgb)
+
+        assertThat(rgb[0]).isEqualTo(argb(255, 150, 100, 100))
+        assertThat(rgb[3]).isEqualTo(argb(255, 150, 100, 100))
+        assertThat(rgb[1]).isEqualTo(argb(255, 200, 100, 0))
+    }
+
+    @Test
+    fun fillTransparent_allTransparent_changesNothing() {
+        val (alpha, rgb) = PixelOps.splitAlpha(IntArray(4))
+        val before = rgb.copyOf()
+        PixelOps.fillTransparent(alpha, rgb)
+        assertThat(rgb).isEqualTo(before)
+    }
 }
