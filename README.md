@@ -1,4 +1,8 @@
-# Stikerin
+<p align="center">
+  <img src="docs/assets/logo.svg" width="112" alt="Logo Stikerin">
+</p>
+
+<h1 align="center">Stikerin</h1>
 
 App Android gratis tanpa iklan untuk membuat stiker WhatsApp dari foto, GIF, atau video, lalu menambahkannya ke WhatsApp sebagai sticker pack.
 
