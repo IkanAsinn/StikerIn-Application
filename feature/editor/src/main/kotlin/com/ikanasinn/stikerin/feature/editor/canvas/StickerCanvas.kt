@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -62,8 +64,9 @@ fun StickerCanvas(
 ) {
     val extra = StikerinTheme.extraColors
     val outside = StikerinTheme.extraColors.checkerDark.copy(alpha = 0.35f)
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+    // Survive rotation; CanvasGeometry clamps a pan that no longer fits the new size.
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var pan by rememberSaveable(stateSaver = OffsetSaver) { mutableStateOf(Offset.Zero) }
     var cursor by remember { mutableStateOf<Offset?>(null) }
     val maskBitmap = remember(mask.width, mask.height) {
         Bitmap.createBitmap(mask.width, mask.height, Bitmap.Config.ALPHA_8)
@@ -104,7 +107,7 @@ fun StickerCanvas(
                             val factor = newZoom / zoom
                             // Keep the point under the fingers fixed while zooming.
                             val fromCenter = centroid - g.center
-                            val newPan = fromCenter - (fromCenter - pan) * factor + event.calculatePan()
+                            val newPan = fromCenter - (fromCenter - g.pan) * factor + event.calculatePan()
                             zoom = newZoom
                             pan = g.clampPan(newPan, newZoom)
                         } else if (drawing && !transforming) {
@@ -167,9 +170,12 @@ internal class CanvasGeometry(
     private val height: Float,
     private val maskSize: Int,
     private val zoom: Float,
-    private val pan: Offset,
+    pan: Offset,
 ) {
     val center = Offset(width / 2f, height / 2f)
+
+    /** The requested pan, clamped to this canvas size (it may come from before a rotation). */
+    val pan: Offset = clampPan(pan, zoom)
 
     /** Screen pixels per mask pixel. */
     val scale: Float = min(width, height) * FIT / maskSize * zoom
@@ -222,6 +228,11 @@ private fun DrawScope.drawChecker(light: Color, dark: Color, rect: androidx.comp
         y += cell
     }
 }
+
+private val OffsetSaver = listSaver<Offset, Float>(
+    save = { listOf(it.x, it.y) },
+    restore = { Offset(it[0], it[1]) },
+)
 
 private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 6f
