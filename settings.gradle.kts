@@ -11,6 +11,11 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Google's official Maven Central mirror first: repo.maven.apache.org answers CI with
+        // HTTP 429 for large artifacts (e.g. Robolectric's native runtime). Central stays as fallback.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            name = "MavenCentralGoogleMirror"
+        }
         mavenCentral()
     }
 }
