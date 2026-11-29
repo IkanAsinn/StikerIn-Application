@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_close">Tutup editor</string>
+    <string name="editor_undo">Urungkan</string>
+    <string name="editor_redo">Ulangi</string>
+    <string name="editor_save">Simpan</string>
+    <string name="editor_not_found">Stiker tidak ditemukan.</string>
+    <string name="editor_canvas_description">Pratinjau stiker. Sapukan satu jari untuk menghapus atau memulihkan, gunakan dua jari untuk zoom dan geser.</string>
+
+    <string name="editor_tab_mask">Mask</string>
+    <string name="editor_tab_text">Teks</string>
+    <string name="editor_tab_image">Gambar</string>
+    <string name="editor_tab_effect">Efek</string>
+    <string name="editor_tab_animation">Animasi</string>
+    <string name="editor_tab_soon">%1$s, segera hadir</string>
+
+    <string name="editor_auto_remove">Hapus otomatis</string>
+    <string name="editor_auto_hint">Background dihapus langsung di HP, foto tidak dikirim ke mana pun.</string>
+    <string name="editor_auto_checking">Menyiapkan…</string>
+    <string name="editor_auto_downloading">Mengunduh model (sekali saja)…</string>
+    <string name="editor_auto_downloading_progress">Mengunduh model (sekali saja)… %1$d%%</string>
+    <string name="editor_auto_running">Menghapus background…</string>
+    <string name="editor_auto_unsupported">Butuh Google Play Services. Hapus background secara manual dengan brush.</string>
+    <string name="editor_auto_failed">Gagal menghapus otomatis. Periksa koneksi internet untuk unduhan pertama, lalu coba lagi.</string>
+    <string name="editor_auto_retry">Coba lagi</string>
+
+    <string name="editor_brush_erase">Hapus</string>
+    <string name="editor_brush_restore">Pulihkan</string>
+    <string name="editor_brush_size">Ukuran brush</string>
+    <string name="editor_brush_size_value">%1$d px</string>
+    <string name="editor_brush_feather">Kehalusan tepi</string>
+    <string name="editor_brush_feather_value">%1$d%%</string>
+
+    <string name="editor_preview_background">Latar pratinjau</string>
+    <string name="editor_preview_checker">Kotak-kotak</string>
+    <string name="editor_preview_white">Putih</string>
+    <string name="editor_preview_black">Hitam</string>
+
+    <string name="editor_discard_title">Buang perubahan?</string>
+    <string name="editor_discard_message">Perubahan pada stiker ini belum disimpan.</string>
+    <string name="editor_discard_confirm">Buang</string>
+
+    <string name="editor_error_too_large">Stiker masih %1$d KB setelah dikompres (maksimal %2$d KB).</string>
+    <string name="editor_error_save_failed">Stiker gagal disimpan. Pastikan penyimpanan HP masih cukup, lalu coba lagi.</string>
+    <string name="editor_error_not_found">Stiker sudah tidak ada.</string>
+</resources>

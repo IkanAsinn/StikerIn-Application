@@ -1,0 +1,66 @@
+package com.ikanasinn.stikerin.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import com.ikanasinn.stikerin.core.database.entity.PackEntity
+import com.ikanasinn.stikerin.core.database.entity.PackWithStickersEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PackDao {
+    @Transaction
+    @Query("SELECT * FROM packs ORDER BY updated_at DESC")
+    fun observeAll(): Flow<List<PackWithStickersEntity>>
+
+    @Transaction
+    @Query("SELECT * FROM packs WHERE id = :id")
+    fun observe(id: String): Flow<PackWithStickersEntity?>
+
+    @Query("SELECT * FROM packs WHERE id = :id")
+    suspend fun get(id: String): PackEntity?
+
+    /** Blocking variants for the ContentProvider, which WhatsApp calls on a binder thread. */
+    @Query("SELECT * FROM packs ORDER BY updated_at DESC")
+    fun getAllBlocking(): List<PackEntity>
+
+    @Query("SELECT * FROM packs WHERE id = :id")
+    fun getBlocking(id: String): PackEntity?
+
+    @Insert
+    suspend fun insert(pack: PackEntity)
+
+    @Update
+    suspend fun update(pack: PackEntity)
+
+    @Query("DELETE FROM packs WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE packs SET version = version + 1, updated_at = :now WHERE id = :id")
+    suspend fun bumpVersion(id: String, now: Long)
+
+    /** Partial updates bump `version` in SQL so a concurrent write never rolls it back. */
+    @Query(
+        "UPDATE packs SET name = :name, author = :author, version = version + 1, updated_at = :now WHERE id = :id",
+    )
+    suspend fun updateInfo(id: String, name: String, author: String, now: Long)
+
+    @Query(
+        "UPDATE packs SET tray_icon_path = :path, tray_sticker_id = :stickerId, version = version + 1, " +
+            "updated_at = :now WHERE id = :id",
+    )
+    suspend fun setTrayIcon(id: String, path: String, stickerId: String?, now: Long): Int
+
+    /** Repoints the tray file only while [stickerId] is still the tray source. No version bump. */
+    @Query("UPDATE packs SET tray_icon_path = :path WHERE id = :id AND tray_sticker_id = :stickerId")
+    suspend fun updateTrayPath(id: String, path: String, stickerId: String): Int
+
+    /** Sets the tray icon only if the pack has none; returns the number of rows changed. */
+    @Query(
+        "UPDATE packs SET tray_icon_path = :path, tray_sticker_id = :stickerId " +
+            "WHERE id = :id AND tray_icon_path IS NULL",
+    )
+    suspend fun setTrayIconIfMissing(id: String, path: String, stickerId: String): Int
+}

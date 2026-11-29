@@ -22,7 +22,7 @@
 
         <!-- Contract from github.com/WhatsApp/stickers: authority = <applicationId>.stickercontentprovider. -->
         <provider
-            android:name="id.stikerin.core.whatsapp.StickerContentProvider"
+            android:name="com.ikanasinn.stikerin.core.whatsapp.StickerContentProvider"
             android:authorities="${applicationId}.stickercontentprovider"
             android:enabled="true"
             android:exported="true"

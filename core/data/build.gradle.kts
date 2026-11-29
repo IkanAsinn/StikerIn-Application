@@ -4,12 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin.core.data"
+    namespace = "com.ikanasinn.stikerin.core.data"
 }
 
 dependencies {
     api(project(":core:model"))
     api(project(":core:webp"))
+    api(project(":core:segmentation"))
     implementation(project(":core:database"))
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)

@@ -2,7 +2,7 @@ plugins {
     `kotlin-dsl`
 }
 
-group = "id.stikerin.buildlogic"
+group = "com.ikanasinn.stikerin.buildlogic"
 
 
 dependencies {

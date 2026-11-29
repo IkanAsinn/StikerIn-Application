@@ -30,7 +30,7 @@ Baca file ini sampai habis sebelum mengubah kode. Kalau ada yang bertentangan de
 | Font | Font OFL bawaan + Downloadable Fonts (Google Fonts) + impor .ttf/.otf |
 | Build | Gradle KTS + version catalog, GitHub Actions |
 | minSdk / targetSdk | 28 / terbaru |
-| Package | `id.stikerin` (placeholder, saya bisa ganti) |
+| Package | `com.ikanasinn.stikerin` (final, jangan diganti: dipakai sebagai authority provider WhatsApp) |
  
 ## Arsitektur
  
@@ -176,7 +176,7 @@ Setiap fase menghasilkan APK yang bisa saya coba di HP.
 ## Backup (fase 6, jangan dikerjakan lebih awal)
  
 - App tetap offline-first, login opsional.
-- Login: Authentik milik saya (OIDC), AppAuth-Android dengan authorization code + PKCE, public client, redirect `id.stikerin:/oauth2redirect`. Token dienkripsi dengan Android Keystore.
+- Login: Authentik milik saya (OIDC), AppAuth-Android dengan authorization code + PKCE, public client, redirect `com.ikanasinn.stikerin:/oauth2redirect`. Token dienkripsi dengan Android Keystore.
 - API di repo terpisah `stikerin-api`: ASP.NET Core minimal API, JwtBearer (Authority = `https://<auth-domain>/application/o/stikerin/`), PostgreSQL + EF Core, file di SeaweedFS lewat S3 API (AWSSDK.S3) dengan presigned URL, di belakang `IFileStorage`. Kuota default 200 MB per user. Biaya harus Rp0, jadi tanpa layanan cloud berbayar.
 - Endpoint: `GET /api/me`, `GET /api/packs?since=`, `PUT /api/packs/{id}` (dengan `If-Match`, 409 kalau konflik), `DELETE /api/packs/{id}`, `POST /api/files/upload-url`, `POST /api/files/{id}/confirm`, `GET /api/files/{id}/download-url`.
 - Sync lewat WorkManager: upload file dulu (lewati yang sha256-nya sama), lalu metadata. Kalau konflik, versi lokal disimpan sebagai pack salinan "(konflik)".

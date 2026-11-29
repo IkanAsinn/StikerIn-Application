@@ -1,0 +1,115 @@
+package com.ikanasinn.stikerin.core.data.repository
+
+import com.ikanasinn.stikerin.core.data.di.IoDispatcher
+import com.ikanasinn.stikerin.core.data.file.FileStore
+import com.ikanasinn.stikerin.core.database.TransactionRunner
+import com.ikanasinn.stikerin.core.database.dao.PackDao
+import com.ikanasinn.stikerin.core.database.dao.StickerDao
+import com.ikanasinn.stikerin.core.database.entity.PackEntity
+import com.ikanasinn.stikerin.core.model.PackWithStickers
+import com.ikanasinn.stikerin.core.model.StickerPack
+import com.ikanasinn.stikerin.core.webp.TrayIconMaker
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import javax.inject.Inject
+
+interface PackRepository {
+    fun observePacks(): Flow<List<PackWithStickers>>
+    fun observePack(id: String): Flow<PackWithStickers?>
+    suspend fun createPack(name: String, author: String): StickerPack
+    suspend fun updatePackInfo(id: String, name: String, author: String)
+    suspend fun deletePack(id: String)
+
+    /** Renders the tray icon from a sticker's source. Returns false if it failed. */
+    suspend fun setTrayIconFromSticker(packId: String, stickerId: String): Boolean
+
+    /** Blocking reads for the WhatsApp ContentProvider (never call on the main thread). */
+    fun getPacksBlocking(): List<PackWithStickers>
+    fun getPackBlocking(id: String): PackWithStickers?
+}
+
+class OfflinePackRepository @Inject constructor(
+    private val packDao: PackDao,
+    private val stickerDao: StickerDao,
+    private val fileStore: FileStore,
+    private val trayIconMaker: TrayIconMaker,
+    private val transactions: TransactionRunner,
+    @IoDispatcher private val io: CoroutineDispatcher,
+    private val clock: Clock,
+) : PackRepository {
+
+    override fun observePacks(): Flow<List<PackWithStickers>> =
+        packDao.observeAll().map { list -> list.map { it.toModel() } }
+
+    override fun observePack(id: String): Flow<PackWithStickers?> =
+        packDao.observe(id).map { it?.toModel() }
+
+    override suspend fun createPack(name: String, author: String): StickerPack = withContext(io) {
+        val now = clock.now()
+        val entity = PackEntity(
+            id = UUID.randomUUID().toString(),
+            name = name.trim(),
+            author = author.trim(),
+            isAnimated = false,
+            trayIconPath = null,
+            version = 1,
+            createdAt = now,
+            updatedAt = now,
+        )
+        packDao.insert(entity)
+        fileStore.packDir(entity.id).mkdirs()
+        entity.toModel()
+    }
+
+    override suspend fun updatePackInfo(id: String, name: String, author: String) = withContext(io) {
+        packDao.updateInfo(id, name.trim(), author.trim(), clock.now())
+    }
+
+    override suspend fun deletePack(id: String) = withContext(io) {
+        packDao.delete(id)
+        fileStore.deletePack(id)
+    }
+
+    override suspend fun setTrayIconFromSticker(packId: String, stickerId: String): Boolean =
+        withContext(io) {
+            if (packDao.get(packId) == null) return@withContext false
+            val sticker = stickerDao.get(stickerId)?.takeIf { it.packId == packId }
+                ?: return@withContext false
+            val source = StickerBitmaps.loadSource(fileStore, packId, sticker.id) ?: return@withContext false
+            // The tray shows the sticker as rendered: background removed when it has a mask.
+            val image = StickerBitmaps.composite(source, StickerBitmaps.loadMask(sticker.maskPath))
+            val png = trayIconMaker.encode(image) ?: return@withContext false
+            // A new file name, so the current tray stays valid until the row points elsewhere.
+            val tray = fileStore.trayFile(packId, fileStore.newRevision())
+            var updated = false
+            var oldTray: String? = null
+            try {
+                withContext(NonCancellable) {
+                    fileStore.writeAtomically(tray, png)
+                    transactions.run {
+                        oldTray = packDao.get(packId)?.trayIconPath
+                        // Partial update: the decode/encode above is slow, so never write back a stale row.
+                        updated = packDao.setTrayIcon(packId, tray.path, sticker.id, clock.now()) > 0
+                    }
+                }
+            } finally {
+                // Only after the commit is the previous tray unreferenced.
+                if (updated) fileStore.deleteInPack(packId, oldTray) else tray.delete()
+            }
+            updated
+        }
+
+    override fun getPacksBlocking(): List<PackWithStickers> =
+        packDao.getAllBlocking().map { pack ->
+            PackWithStickers(pack.toModel(), stickerDao.getForPackBlocking(pack.id).map { it.toModel() })
+        }
+
+    override fun getPackBlocking(id: String): PackWithStickers? =
+        packDao.getBlocking(id)?.let { pack ->
+            PackWithStickers(pack.toModel(), stickerDao.getForPackBlocking(id).map { it.toModel() })
+        }
+}

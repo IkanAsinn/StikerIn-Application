@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin"
+    namespace = "com.ikanasinn.stikerin"
 
     defaultConfig {
-        // Placeholder package; the sticker provider authority is derived from it.
-        applicationId = "id.stikerin"
-        versionCode = 1
-        versionName = "0.1.0"
+        // Final package (see CLAUDE.md): the WhatsApp sticker provider authority is derived from it.
+        applicationId = "com.ikanasinn.stikerin"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -34,6 +34,8 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:webp"))
     implementation(project(":core:whatsapp"))
+    implementation(project(":core:segmentation"))
+    implementation(project(":feature:editor"))
     implementation(project(":feature:home"))
     implementation(project(":feature:pack"))
     implementation(project(":feature:picker"))

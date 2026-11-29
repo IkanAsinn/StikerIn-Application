@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin.core.webp"
+    namespace = "com.ikanasinn.stikerin.core.webp"
 }
 
 dependencies {

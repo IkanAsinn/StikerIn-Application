@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "id.stikerin.feature.settings"
+    namespace = "com.ikanasinn.stikerin.feature.settings"
 }
 
 dependencies {

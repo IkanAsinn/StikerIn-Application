@@ -23,6 +23,7 @@
     <string name="pack_add_to_whatsapp">Tambahkan ke WhatsApp</string>
     <string name="pack_update_in_whatsapp">Perbarui di WhatsApp</string>
     <string name="pack_sticker_sheet_title">Stiker %1$d</string>
+    <string name="pack_sticker_edit">Edit stiker</string>
     <string name="pack_sticker_set_tray">Jadikan tray icon</string>
     <string name="pack_sticker_delete">Hapus stiker</string>
     <string name="pack_sticker_delete_title">Hapus stiker?</string>
