@@ -101,6 +101,12 @@ class EditorViewModel @Inject constructor(
     /** Consecutive edits with the same key (slider drags, typing) form one undo step. */
     private var coalesceKey: Any? = null
 
+    /**
+     * The last "keep text sharp" choice. It outlives the effect itself: dragging every slider back
+     * to neutral stores no effect, and the next change should bring the choice back.
+     */
+    private var keepTextSharp = false
+
     private var lastPoint: MaskPoint? = null
     private var strokeTarget: StrokeTarget? = null
 
@@ -178,6 +184,11 @@ class EditorViewModel @Inject constructor(
         if (coalesce == null || coalesce != coalesceKey) history.push(current)
         coalesceKey = coalesce
         show(next)
+    }
+
+    /** Ends the current slider drag or typing session, so the next change gets its own undo step. */
+    fun endEdit() {
+        coalesceKey = null
     }
 
     private fun show(snapshot: Snapshot) {
@@ -524,14 +535,13 @@ class EditorViewModel @Inject constructor(
     // region Effect
 
     fun setEffectPreset(preset: EffectPreset) {
-        val keepSharp = _uiState.value.effect?.keepTextSharp ?: false
-        val next = preset.effect?.copy(keepTextSharp = keepSharp)
+        val next = preset.effect?.copy(keepTextSharp = currentKeepTextSharp())
         if (next == _uiState.value.effect) return
         editLayers { s -> s.copy(effect = next) }
     }
 
     fun editEffect(edit: EffectEdit) {
-        val current = _uiState.value.effect ?: EffectPreset.Neutral
+        val current = _uiState.value.effect ?: EffectPreset.Neutral.copy(keepTextSharp = currentKeepTextSharp())
         val next = when (edit) {
             is EffectEdit.Resolution -> current.copy(
                 resolutionPx = edit.px.coerceIn(QualityEffects.MIN_RESOLUTION, QualityEffects.MAX_RESOLUTION),
@@ -547,10 +557,13 @@ class EditorViewModel @Inject constructor(
         }
         // Slider values that change nothing are the same as "Asli".
         val normalized = next.takeUnless { QualityEffects.isIdentity(it) }
+        keepTextSharp = next.keepTextSharp
         if (normalized == _uiState.value.effect) return
         val key = if (edit is EffectEdit.KeepTextSharp) null else edit::class
         editLayers(key) { s -> s.copy(effect = normalized) }
     }
+
+    private fun currentKeepTextSharp(): Boolean = _uiState.value.effect?.keepTextSharp ?: keepTextSharp
 
     private fun requestPreview() {
         if (_uiState.value.effect == null) {

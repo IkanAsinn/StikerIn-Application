@@ -86,6 +86,7 @@ internal fun ImagePanel(state: EditorUiState, actions: EditorActions) {
             Slider(
                 value = transparency,
                 onValueChange = { actions.onImageOpacity(1f - it) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = 0f..0.9f,
                 enabled = state.canEdit,
             )

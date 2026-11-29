@@ -362,6 +362,56 @@ class EditorLayersViewModelTest {
     }
 
     @Test
+    fun separateSliderDrags_areSeparateUndoSteps() = runTest {
+        val vm = viewModel()
+        vm.addText()
+        vm.uiState.test {
+            vm.editText(TextEdit.Size(80f))
+            vm.editText(TextEdit.Size(100f))
+            vm.endEdit() // finger lifted
+            vm.editText(TextEdit.Size(150f))
+            assertThat(expectMostRecentItem().selectedText!!.sizeSp).isEqualTo(150f)
+
+            vm.undo()
+            assertThat(awaitItem().selectedText!!.sizeSp).isEqualTo(100f)
+            vm.undo()
+            assertThat(awaitItem().selectedText!!.sizeSp).isEqualTo(64f)
+        }
+    }
+
+    @Test
+    fun keepTextSharp_survivesSlidersBackToNeutral() = runTest {
+        val vm = viewModel()
+        vm.editEffect(EffectEdit.Resolution(100))
+        vm.editEffect(EffectEdit.KeepTextSharp(true))
+        vm.editEffect(EffectEdit.Resolution(512))
+        assertThat(vm.uiState.value.effect).isNull()
+
+        vm.editEffect(EffectEdit.Noise(0.3f))
+        assertThat(vm.uiState.value.effect!!.keepTextSharp).isTrue()
+        vm.setEffectPreset(EffectPreset.Original)
+        vm.setEffectPreset(EffectPreset.Pixel)
+        assertThat(vm.uiState.value.effect!!.keepTextSharp).isTrue()
+    }
+
+    @Test
+    fun cancelledStroke_keepsRedo() = runTest {
+        val vm = viewModel()
+        vm.addText()
+        vm.undo()
+        assertThat(vm.uiState.value.canRedo).isTrue()
+        vm.selectTab(EditorTab.Mask)
+
+        vm.strokeStart(MaskPoint(100f, 100f)) // first finger
+        vm.strokeCancel() // second finger: it is a pinch
+
+        assertThat(vm.uiState.value.canRedo).isTrue()
+        assertThat(vm.uiState.value.mask!!.isFullyOpaque).isTrue()
+        vm.redo()
+        assertThat(vm.uiState.value.layers).hasSize(1)
+    }
+
+    @Test
     fun save_sendsLayersImagesAndEffect_thenReloadsUnchanged() = runTest {
         val vm = viewModel()
         val text = vm.addText()

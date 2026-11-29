@@ -138,6 +138,7 @@ fun EditorScreen(
             onReorderLayers = viewModel::reorderLayers,
             onAddText = viewModel::addTextLayer,
             onTextEdit = viewModel::editText,
+            onEditFinished = viewModel::endEdit,
             onTextSubTab = viewModel::selectTextSubTab,
             onFontCategory = viewModel::selectFontCategory,
             onFont = viewModel::selectFont,
@@ -198,6 +199,8 @@ internal class EditorActions(
     val onReorderLayers: (List<String>) -> Unit = {},
     val onAddText: (String) -> Unit = {},
     val onTextEdit: (TextEdit) -> Unit = {},
+    /** A slider drag or a typing session ended: the next change is a new undo step. */
+    val onEditFinished: () -> Unit = {},
     val onTextSubTab: (TextSubTab) -> Unit = {},
     val onFontCategory: (FontCategory) -> Unit = {},
     val onFont: (String) -> Unit = {},

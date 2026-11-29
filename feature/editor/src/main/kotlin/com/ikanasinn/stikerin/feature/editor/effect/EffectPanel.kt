@@ -34,6 +34,7 @@ internal fun EffectPanel(state: EditorUiState, actions: EditorActions) {
             Slider(
                 value = effect.resolutionPx.toFloat(),
                 onValueChange = { actions.onEffectEdit(EffectEdit.Resolution(it.roundToInt())) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = QualityEffects.MIN_RESOLUTION.toFloat()..QualityEffects.MAX_RESOLUTION.toFloat(),
                 enabled = enabled,
             )
@@ -42,6 +43,7 @@ internal fun EffectPanel(state: EditorUiState, actions: EditorActions) {
             Slider(
                 value = effect.jpegQuality.toFloat(),
                 onValueChange = { actions.onEffectEdit(EffectEdit.JpegQuality(it.roundToInt())) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = QualityEffects.MIN_QUALITY.toFloat()..QualityEffects.MAX_QUALITY.toFloat(),
                 enabled = enabled,
             )
@@ -50,6 +52,7 @@ internal fun EffectPanel(state: EditorUiState, actions: EditorActions) {
             Slider(
                 value = effect.saturation,
                 onValueChange = { actions.onEffectEdit(EffectEdit.Saturation(it)) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = QualityEffects.MIN_SATURATION..QualityEffects.MAX_SATURATION,
                 enabled = enabled,
             )
@@ -58,6 +61,7 @@ internal fun EffectPanel(state: EditorUiState, actions: EditorActions) {
             Slider(
                 value = effect.noise,
                 onValueChange = { actions.onEffectEdit(EffectEdit.Noise(it)) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = 0f..1f,
                 enabled = enabled,
             )

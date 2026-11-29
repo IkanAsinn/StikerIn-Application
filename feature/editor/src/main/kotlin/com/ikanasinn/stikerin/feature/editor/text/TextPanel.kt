@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,7 +75,8 @@ internal fun TextPanel(state: EditorUiState, actions: EditorActions) {
             onValueChange = { actions.onTextEdit(TextEdit.Content(it)) },
             label = { Text(stringResource(R.string.editor_text_content)) },
             enabled = state.canEdit,
-            modifier = Modifier.fillMaxWidth(),
+            // Leaving the field ends this typing session's undo step.
+            modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) actions.onEditFinished() },
             maxLines = 4,
         )
         Segmented(
@@ -181,6 +183,7 @@ private fun TextStyleControls(state: EditorUiState, layer: Layer.Text, actions: 
             Slider(
                 value = layer.sizeSp,
                 onValueChange = { actions.onTextEdit(TextEdit.Size(it)) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = EditorViewModel.MIN_TEXT_SIZE..EditorViewModel.MAX_TEXT_SIZE,
                 enabled = enabled,
             )
@@ -192,6 +195,7 @@ private fun TextStyleControls(state: EditorUiState, layer: Layer.Text, actions: 
             Slider(
                 value = layer.letterSpacingEm,
                 onValueChange = { actions.onTextEdit(TextEdit.LetterSpacing(it)) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = EditorViewModel.MIN_LETTER_SPACING..EditorViewModel.MAX_LETTER_SPACING,
                 enabled = enabled,
             )
@@ -200,6 +204,7 @@ private fun TextStyleControls(state: EditorUiState, layer: Layer.Text, actions: 
             Slider(
                 value = layer.lineHeight,
                 onValueChange = { actions.onTextEdit(TextEdit.LineHeight(it)) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = EditorViewModel.MIN_LINE_HEIGHT..EditorViewModel.MAX_LINE_HEIGHT,
                 enabled = enabled,
             )
@@ -208,6 +213,7 @@ private fun TextStyleControls(state: EditorUiState, layer: Layer.Text, actions: 
             Slider(
                 value = layer.curveDeg,
                 onValueChange = { actions.onTextEdit(TextEdit.Curve(it)) },
+                onValueChangeFinished = actions.onEditFinished,
                 valueRange = -EditorViewModel.MAX_CURVE..EditorViewModel.MAX_CURVE,
                 enabled = enabled,
             )
@@ -236,6 +242,7 @@ private fun TextStyleControls(state: EditorUiState, layer: Layer.Text, actions: 
                 Slider(
                     value = outline.widthPx,
                     onValueChange = { actions.onTextEdit(TextEdit.OutlineWidth(it)) },
+                    onValueChangeFinished = actions.onEditFinished,
                     valueRange = EditorViewModel.MIN_OUTLINE..EditorViewModel.MAX_OUTLINE,
                     enabled = enabled,
                 )
