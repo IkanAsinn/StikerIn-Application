@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_app_name">Stikerin</string>
+    <string name="home_settings">Pengaturan</string>
+    <string name="home_banner_title">Gratis, tanpa iklan</string>
+    <string name="home_banner_body">Semua diproses di HP kamu.</string>
+    <string name="home_banner_badge">Offline</string>
+    <string name="home_packs_title">Pack kamu</string>
+    <plurals name="home_pack_count">
+        <item quantity="one">%1$d pack</item>
+        <item quantity="other">%1$d pack</item>
+    </plurals>
+    <string name="home_pack_meta_static">%1$d stiker · Statis</string>
+    <string name="home_pack_meta_animated">%1$d stiker · Animasi</string>
+    <string name="home_pack_meta_needs_more">%1$d stiker · butuh %2$d lagi</string>
+    <string name="home_in_whatsapp">Di WhatsApp</string>
+    <string name="home_new_sticker">Stiker baru</string>
+    <string name="home_new_pack">Pack baru</string>
+    <string name="home_create_pack_title">Pack baru</string>
+    <string name="home_create_pack_confirm">Buat</string>
+    <string name="home_empty_title">Belum ada pack</string>
+    <string name="home_empty_body">Buat pack, lalu tambahkan minimal 3 stiker dari foto untuk dikirim ke WhatsApp.</string>
+</resources>

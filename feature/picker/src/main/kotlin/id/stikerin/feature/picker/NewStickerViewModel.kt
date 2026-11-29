@@ -1,0 +1,190 @@
+package id.stikerin.feature.picker
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import id.stikerin.core.data.di.IoDispatcher
+import id.stikerin.core.data.repository.AddStickerResult
+import id.stikerin.core.data.repository.PackRepository
+import id.stikerin.core.data.repository.StickerRepository
+import id.stikerin.core.data.repository.UserPreferencesRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+data class PackChoice(val id: String, val name: String, val stickerCount: Int)
+
+sealed interface NewStickerError {
+    data object Decode : NewStickerError
+    data class TooLarge(val sizeBytes: Int, val limitBytes: Int) : NewStickerError
+    data object PackFull : NewStickerError
+    data object PackMissing : NewStickerError
+    data object WrongPackType : NewStickerError
+    data object SaveFailed : NewStickerError
+}
+
+data class NewStickerUiState(
+    val image: Bitmap? = null,
+    val loading: Boolean = false,
+    val crop: CropState = CropState(),
+    val emojis: List<String> = emptyList(),
+    val saving: Boolean = false,
+    val error: NewStickerError? = null,
+    /** null = the user picks a pack when saving. */
+    val targetPackId: String? = null,
+) {
+    val canSave: Boolean get() = image != null && emojis.isNotEmpty() && !saving
+}
+
+sealed interface NewStickerEvent {
+    data class Saved(val packId: String) : NewStickerEvent
+    data object ChoosePack : NewStickerEvent
+}
+
+@HiltViewModel
+class NewStickerViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
+    private val packRepository: PackRepository,
+    private val stickerRepository: StickerRepository,
+    private val preferences: UserPreferencesRepository,
+    private val imageSource: StickerImageSource,
+    @IoDispatcher private val io: CoroutineDispatcher,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        NewStickerUiState(targetPackId = savedStateHandle.get<String>(PACK_ID_ARG)),
+    )
+    val uiState: StateFlow<NewStickerUiState> = _uiState
+
+    private val events = Channel<NewStickerEvent>(Channel.BUFFERED)
+    val eventFlow: Flow<NewStickerEvent> = events.receiveAsFlow()
+
+    /** Static packs that still have room, for the "save to pack" chooser. */
+    val packChoices: StateFlow<List<PackChoice>> = packRepository.observePacks()
+        .map { packs ->
+            packs.filter { !it.pack.isAnimated && it.stickers.size < MAX_STICKERS }
+                .map { PackChoice(it.pack.id, it.pack.name, it.stickers.size) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val defaultAuthor: StateFlow<String> = preferences.authorName
+        .map { it.orEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    /** True once a photo was picked (survives process death via the saved URI). */
+    val hasSource: Boolean get() = savedStateHandle.get<String>(SOURCE_URI_KEY) != null
+
+    init {
+        savedStateHandle.get<String>(SOURCE_URI_KEY)?.let { load(Uri.parse(it)) }
+    }
+
+    fun onImagePicked(uri: Uri) {
+        savedStateHandle[SOURCE_URI_KEY] = uri.toString()
+        load(uri)
+    }
+
+    private fun load(uri: Uri) {
+        _uiState.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            val bitmap = runCatching { withContext(io) { imageSource.decode(uri) } }.getOrNull()
+            _uiState.update {
+                if (bitmap == null) {
+                    it.copy(loading = false, error = NewStickerError.Decode)
+                } else {
+                    it.copy(loading = false, image = bitmap, crop = CropMath.fill())
+                }
+            }
+        }
+    }
+
+    fun onGesture(centroidX: Float, centroidY: Float, panX: Float, panY: Float, zoomChange: Float) {
+        _uiState.update { state ->
+            val image = state.image ?: return@update state
+            state.copy(
+                crop = CropMath.applyGesture(
+                    state.crop, image.width, image.height, centroidX, centroidY, panX, panY, zoomChange,
+                ),
+            )
+        }
+    }
+
+    fun fit() = _uiState.update { s -> s.image?.let { s.copy(crop = CropMath.fit(it.width, it.height)) } ?: s }
+
+    fun fill() = _uiState.update { it.copy(crop = CropMath.fill()) }
+
+    fun setEmojis(emojis: List<String>) = _uiState.update { it.copy(emojis = emojis.take(MAX_EMOJIS)) }
+
+    fun dismissError() = _uiState.update { it.copy(error = null) }
+
+    /** Saves to the target pack, or asks the UI to show the pack chooser. */
+    fun save() {
+        val target = _uiState.value.targetPackId
+        if (target == null) {
+            viewModelScope.launch { events.send(NewStickerEvent.ChoosePack) }
+        } else {
+            saveTo(target)
+        }
+    }
+
+    fun saveTo(packId: String) = startSave { packId }
+
+    /** Creates a pack and saves into it. If saving then fails, a retry reuses the new pack. */
+    fun createPackAndSave(name: String, author: String) = startSave {
+        val pack = packRepository.createPack(name, author)
+        _uiState.update { it.copy(targetPackId = pack.id) }
+        if (preferences.authorName.first().isNullOrBlank()) preferences.setAuthorName(author)
+        pack.id
+    }
+
+    private fun startSave(resolvePackId: suspend () -> String) {
+        val state = _uiState.value
+        val image = state.image ?: return
+        if (!state.canSave) return
+        _uiState.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            var packId: String? = null
+            val error = try {
+                packId = resolvePackId()
+                val rendered = withContext(io) { imageSource.render(image, state.crop) }
+                when (val result = stickerRepository.addStaticSticker(packId, rendered, state.emojis)) {
+                    is AddStickerResult.Success -> null
+                    AddStickerResult.PackFull -> NewStickerError.PackFull
+                    AddStickerResult.PackNotFound -> NewStickerError.PackMissing
+                    AddStickerResult.WrongPackType -> NewStickerError.WrongPackType
+                    is AddStickerResult.TooLarge -> NewStickerError.TooLarge(result.smallestSize, result.limitBytes)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // IO failure (e.g. disk full) or a failed invariant: report instead of crashing.
+                NewStickerError.SaveFailed
+            } catch (e: OutOfMemoryError) {
+                NewStickerError.SaveFailed
+            }
+            _uiState.update { it.copy(saving = false, error = error) }
+            if (error == null && packId != null) events.send(NewStickerEvent.Saved(packId))
+        }
+    }
+
+    companion object {
+        const val PACK_ID_ARG = "packId"
+        private const val SOURCE_URI_KEY = "sourceUri"
+        private const val MAX_STICKERS = 30
+        private const val MAX_EMOJIS = 3
+    }
+}
