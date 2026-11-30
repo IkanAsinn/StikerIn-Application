@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -42,7 +43,9 @@ class MlKitSubjectSegmenter @Inject constructor(
 
     override suspend fun availability(): SegmentationAvailability {
         val playServices = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
-        if (playServices != ConnectionResult.SUCCESS) return SegmentationAvailability.Unsupported
+        // Only a phone without Play services is a dead end. An outdated or updating Play services,
+        // or a failed check, is worth a download attempt: the user can retry if that fails too.
+        if (playServices in NO_PLAY_SERVICES) return SegmentationAvailability.Unsupported
         return try {
             if (modules.areModulesAvailable(segmenter).await().areModulesAvailable()) {
                 SegmentationAvailability.Ready
@@ -52,14 +55,16 @@ class MlKitSubjectSegmenter @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SegmentationAvailability.Unsupported
+            SegmentationAvailability.NeedsDownload
         }
     }
 
     override suspend fun ensureModel(onProgress: (Float?) -> Unit): Boolean = when (availability()) {
         SegmentationAvailability.Ready -> true
         SegmentationAvailability.Unsupported -> false
-        SegmentationAvailability.NeedsDownload -> download(onProgress)
+        // Play services can hold a download back (no network, waiting for Wi-Fi) without ever
+        // reporting it; give up after a while so the user gets "Coba lagi" instead of a spinner.
+        SegmentationAvailability.NeedsDownload -> withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { download(onProgress) } ?: false
     }
 
     private suspend fun download(onProgress: (Float?) -> Unit): Boolean =
@@ -110,5 +115,10 @@ class MlKitSubjectSegmenter @Inject constructor(
         throw e
     } catch (e: Exception) {
         null
+    }
+
+    private companion object {
+        val NO_PLAY_SERVICES = setOf(ConnectionResult.SERVICE_MISSING, ConnectionResult.SERVICE_INVALID)
+        const val DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000L
     }
 }

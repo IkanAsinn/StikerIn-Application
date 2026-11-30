@@ -42,12 +42,13 @@ fun EmojiSelector(
     emojis: List<String>,
     onChange: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    hint: String = stringResource(R.string.ds_emoji_hint),
 ) {
     var showPicker by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.ds_emoji_title), style = MaterialTheme.typography.titleSmall)
         Text(
-            stringResource(R.string.ds_emoji_hint),
+            hint,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

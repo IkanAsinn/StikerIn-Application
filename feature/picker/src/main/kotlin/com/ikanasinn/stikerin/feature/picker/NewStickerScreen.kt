@@ -184,7 +184,11 @@ fun NewStickerScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            EmojiSelector(emojis = state.emojis, onChange = viewModel::setEmojis)
+            EmojiSelector(
+                emojis = state.emojis,
+                onChange = viewModel::setEmojis,
+                hint = stringResource(R.string.new_sticker_emoji_hint, NewStickerViewModel.DEFAULT_EMOJI),
+            )
         }
     }
 

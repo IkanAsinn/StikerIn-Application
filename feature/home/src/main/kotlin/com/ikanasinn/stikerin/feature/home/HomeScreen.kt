@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -42,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.ikanasinn.stikerin.core.designsystem.R as DesignR
 import com.ikanasinn.stikerin.core.designsystem.component.PackInfoDialog
 import com.ikanasinn.stikerin.core.designsystem.component.SecondaryButton
 import com.ikanasinn.stikerin.core.designsystem.component.checkerboard
@@ -180,11 +181,12 @@ private fun Header(onOpenSettings: () -> Unit) {
             Modifier.size(36.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
+            // Same glyph as the launcher icon, so the app looks the same inside and out.
             Icon(
-                Icons.AutoMirrored.Outlined.StickyNote2,
+                painterResource(DesignR.drawable.ic_stikerin_mark),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
         Spacer(Modifier.width(10.dp))
