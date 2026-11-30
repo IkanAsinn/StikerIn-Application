@@ -103,6 +103,8 @@ data class EditorUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val hasChanges: Boolean = false,
+    /** Fresh from the picker: Simpan confirms the sticker even when nothing was edited. */
+    val isNew: Boolean = false,
     val saving: Boolean = false,
     val confirmDiscard: Boolean = false,
     val error: EditorError? = null,
@@ -129,7 +131,7 @@ data class EditorUiState(
     /** Editing is locked while saving or while background removal runs. */
     val canEdit: Boolean get() = mask != null && !saving && !autoBusy && !layerAutoBusy
     val canToggleAuto: Boolean get() = canEdit && !isAnimated && autoStatus != AutoRemoveStatus.Unsupported
-    val canSave: Boolean get() = canEdit && hasChanges
+    val canSave: Boolean get() = canEdit && (hasChanges || isNew)
 
     val selectedLayer: Layer? get() = layers.firstOrNull { it.id == selectedLayerId }
     val selectedText: Layer.Text? get() = selectedLayer as? Layer.Text

@@ -201,6 +201,7 @@ class EditorViewModel @Inject constructor(
                 images = snapshot.images,
                 effect = snapshot.effect,
                 autoStatus = if (unsupported) AutoRemoveStatus.Unsupported else AutoRemoveStatus.Idle,
+                isNew = autoRemoveOnOpen,
                 timing = timing,
                 tab = if (animated != null) EditorTab.Animation else it.tab,
                 animation = animated?.let { _ -> AnimationUi(durationMs = maxOf(timing!!.trimEndMs, 1)) },
@@ -948,8 +949,14 @@ class EditorViewModel @Inject constructor(
         val state = _uiState.value
         val snapshot = state.snapshot() ?: return
         if (!state.canSave) return
-        _uiState.update { it.copy(saving = true, error = null) }
         coalesceKey = null
+        if (snapshot == saved) {
+            // A new sticker left as the picker saved it: nothing to render again.
+            _uiState.update { it.copy(isNew = false) }
+            viewModelScope.launch { events.send(EditorEvent.Saved) }
+            return
+        }
+        _uiState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             val error = try {
                 val edit = StickerEdit(
@@ -975,7 +982,12 @@ class EditorViewModel @Inject constructor(
             }
             if (error == null) saved = snapshot
             _uiState.update {
-                it.copy(saving = false, error = error, hasChanges = it.snapshot()?.let { s -> s != saved } ?: false)
+                it.copy(
+                    saving = false,
+                    error = error,
+                    hasChanges = it.snapshot()?.let { s -> s != saved } ?: false,
+                    isNew = it.isNew && error != null,
+                )
             }
             if (error == null) events.send(EditorEvent.Saved)
         }

@@ -257,6 +257,28 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun save_newStickerWithoutEdits_isEnabledAndClosesWithoutRendering() = runTest {
+        // No background removal on this phone: the picker's sticker is opened unchanged.
+        segmenter.availability = SegmentationAvailability.Unsupported
+        val vm = viewModel(autoRemove = true)
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+        assertThat(vm.uiState.value.canSave).isTrue()
+
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
+        }
+        assertThat(stickers.updates).isEmpty()
+        assertThat(vm.uiState.value.canSave).isFalse()
+    }
+
+    @Test
+    fun save_existingStickerWithoutEdits_isDisabled() = runTest {
+        val vm = viewModel(autoRemove = false)
+        assertThat(vm.uiState.value.canSave).isFalse()
+    }
+
+    @Test
     fun save_opaqueMask_isStoredAsNoMask() = runTest {
         stickers.masks["s1"] = AlphaMask(SIZE, SIZE)
         val vm = viewModel()
