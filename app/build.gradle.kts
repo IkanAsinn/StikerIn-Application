@@ -10,8 +10,8 @@ android {
     defaultConfig {
         // Final package (see CLAUDE.md): the WhatsApp sticker provider authority is derived from it.
         applicationId = "com.ikanasinn.stikerin"
-        versionCode = 7
-        versionName = "1.0.1"
+        versionCode = 8
+        versionName = "1.0.2"
     }
 
     // Release signing comes from the environment (GitHub Secrets in CI); the keystore is never
