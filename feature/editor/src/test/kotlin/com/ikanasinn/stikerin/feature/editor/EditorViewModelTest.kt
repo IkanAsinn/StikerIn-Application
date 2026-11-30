@@ -257,6 +257,20 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun autoRemove_playServicesThrows_failsWithDetailInsteadOfCrashing() = runTest {
+        segmenter.availability = SegmentationAvailability.NeedsDownload
+        segmenter.ensureError = IllegalStateException("API unavailable")
+
+        val vm = viewModel(autoRemove = true)
+
+        val state = vm.uiState.value
+        assertThat(state.autoStatus).isEqualTo(AutoRemoveStatus.Failed)
+        assertThat(state.autoErrorDetail).contains("API unavailable")
+        assertThat(state.canEdit).isTrue()
+        assertThat(state.canSave).isTrue()
+    }
+
+    @Test
     fun save_newStickerWithoutEdits_isEnabledAndClosesWithoutRendering() = runTest {
         // No background removal on this phone: the picker's sticker is opened unchanged.
         segmenter.availability = SegmentationAvailability.Unsupported
