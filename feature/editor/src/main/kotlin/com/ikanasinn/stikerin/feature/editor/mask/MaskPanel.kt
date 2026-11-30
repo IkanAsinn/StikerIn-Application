@@ -1,5 +1,6 @@
 package com.ikanasinn.stikerin.feature.editor.mask
 
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -122,6 +123,15 @@ private fun AutoRemoveRow(state: EditorUiState, actions: EditorActions) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            state.autoErrorDetail?.let { detail ->
+                SelectionContainer {
+                    Text(
+                        stringResource(R.string.editor_auto_error_detail, detail),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (state.autoStatus == AutoRemoveStatus.Failed) {
                 TextButton(onClick = actions.onRetryAuto, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.editor_auto_retry))

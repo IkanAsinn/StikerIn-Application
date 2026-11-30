@@ -190,10 +190,17 @@ class EditorViewModel @Inject constructor(
         val snapshot = Snapshot(mask, !sticker.keepBackground && animated == null, sticker.layers, images, sticker.effect, timing)
         saved = snapshot
         snapshot.effect?.let { keepTextSharp = it.keepTextSharp }
-        val unsupported = segmenter.availability() == SegmentationAvailability.Unsupported
+        val unsupported = try {
+            segmenter.availability() == SegmentationAvailability.Unsupported
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
         _uiState.update {
             it.copy(
                 loading = false,
+                autoErrorDetail = if (unsupported) segmenter.lastError else null,
                 source = source,
                 mask = mask,
                 autoRemove = snapshot.autoRemove,
@@ -559,6 +566,8 @@ class EditorViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 null
+            } catch (e: OutOfMemoryError) {
+                null
             }
             _uiState.update { it.copy(layerAutoBusy = false) }
             if (mask == null || mask.width != image.bitmap.width || mask.height != image.bitmap.height) {
@@ -764,15 +773,31 @@ class EditorViewModel @Inject constructor(
 
     private fun runAutoRemove() {
         val source = _uiState.value.source ?: return
-        _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Checking) }
+        _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Checking, autoErrorDetail = null) }
         viewModelScope.launch {
-            val ready = segmenter.ensureModel { progress ->
-                _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Downloading(progress)) }
+            // Play services errors must never take the editor down: the brush still works without it.
+            val ready = try {
+                segmenter.ensureModel { progress ->
+                    _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Downloading(progress)) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
             }
             if (!ready) {
-                val unsupported = segmenter.availability() == SegmentationAvailability.Unsupported
+                val unsupported = try {
+                    segmenter.availability() == SegmentationAvailability.Unsupported
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
                 _uiState.update {
-                    it.copy(autoStatus = if (unsupported) AutoRemoveStatus.Unsupported else AutoRemoveStatus.Failed)
+                    it.copy(
+                        autoStatus = if (unsupported) AutoRemoveStatus.Unsupported else AutoRemoveStatus.Failed,
+                        autoErrorDetail = segmenter.lastError,
+                    )
                 }
                 return@launch
             }
@@ -783,9 +808,11 @@ class EditorViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 null
+            } catch (e: OutOfMemoryError) {
+                null
             }
             if (mask == null || mask.width != source.width || mask.height != source.height) {
-                _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Failed) }
+                _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Failed, autoErrorDetail = segmenter.lastError) }
                 return@launch
             }
             _uiState.update { it.copy(autoStatus = AutoRemoveStatus.Idle) }

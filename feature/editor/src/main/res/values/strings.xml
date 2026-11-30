@@ -26,6 +26,7 @@
     <string name="editor_auto_unsupported">Butuh Google Play Services. Hapus background secara manual dengan brush.</string>
     <string name="editor_auto_failed">Gagal menghapus otomatis. Periksa koneksi internet untuk unduhan pertama, lalu coba lagi.</string>
     <string name="editor_auto_retry">Coba lagi</string>
+    <string name="editor_auto_error_detail">Detail: %1$s</string>
 
     <string name="editor_brush_erase">Hapus</string>
     <string name="editor_brush_restore">Pulihkan</string>

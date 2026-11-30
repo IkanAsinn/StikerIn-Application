@@ -25,4 +25,7 @@ interface SubjectSegmenterGateway {
 
     /** The subject mask for [bitmap] (same size, edges not yet refined), or null if segmentation failed. */
     suspend fun segment(bitmap: Bitmap): AlphaMask?
+
+    /** What went wrong in the last failed call, shown to the user so they can report it. */
+    val lastError: String? get() = null
 }

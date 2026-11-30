@@ -80,6 +80,8 @@ data class EditorUiState(
     /** The "Hapus otomatis" toggle. */
     val autoRemove: Boolean = false,
     val autoStatus: AutoRemoveStatus = AutoRemoveStatus.Idle,
+    /** Technical reason for Failed/Unsupported, shown small so the user can report it. */
+    val autoErrorDetail: String? = null,
     val brush: BrushSettings = BrushSettings(),
     val preview: PreviewBackground = PreviewBackground.Checker,
     val tab: EditorTab = EditorTab.Mask,

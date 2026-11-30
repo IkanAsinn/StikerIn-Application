@@ -41,11 +41,23 @@ class MlKitSubjectSegmenter @Inject constructor(
 
     private val modules by lazy { ModuleInstall.getClient(context) }
 
+    @Volatile
+    override var lastError: String? = null
+        private set
+
+    /** Remembers [e] for [lastError]; Play services failures carry their status code in the message. */
+    private fun record(step: String, e: Throwable) {
+        lastError = "$step: ${e.javaClass.simpleName}: ${e.message}"
+    }
+
     override suspend fun availability(): SegmentationAvailability {
         val playServices = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
         // Only a phone without Play services is a dead end. An outdated or updating Play services,
         // or a failed check, is worth a download attempt: the user can retry if that fails too.
-        if (playServices in NO_PLAY_SERVICES) return SegmentationAvailability.Unsupported
+        if (playServices in NO_PLAY_SERVICES) {
+            lastError = "Play services: status $playServices"
+            return SegmentationAvailability.Unsupported
+        }
         return try {
             if (modules.areModulesAvailable(segmenter).await().areModulesAvailable()) {
                 SegmentationAvailability.Ready
@@ -55,6 +67,7 @@ class MlKitSubjectSegmenter @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            record("check", e)
             SegmentationAvailability.NeedsDownload
         }
     }
@@ -64,7 +77,16 @@ class MlKitSubjectSegmenter @Inject constructor(
         SegmentationAvailability.Unsupported -> false
         // Play services can hold a download back (no network, waiting for Wi-Fi) without ever
         // reporting it; give up after a while so the user gets "Coba lagi" instead of a spinner.
-        SegmentationAvailability.NeedsDownload -> withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { download(onProgress) } ?: false
+        SegmentationAvailability.NeedsDownload -> try {
+            withTimeoutOrNull(DOWNLOAD_TIMEOUT_MS) { download(onProgress) }
+                ?: false.also { lastError = "download: timed out" }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Play services can also throw right away (e.g. an API it does not offer on this phone).
+            record("download", e)
+            false
+        }
     }
 
     private suspend fun download(onProgress: (Float?) -> Unit): Boolean =
@@ -77,7 +99,10 @@ class MlKitSubjectSegmenter @Inject constructor(
             listener = InstallStatusListener { update: ModuleInstallStatusUpdate ->
                 when (update.installState) {
                     InstallState.STATE_COMPLETED -> finish(true)
-                    InstallState.STATE_FAILED, InstallState.STATE_CANCELED -> finish(false)
+                    InstallState.STATE_FAILED, InstallState.STATE_CANCELED -> {
+                        lastError = "download: state ${update.installState}, error ${update.errorCode}"
+                        finish(false)
+                    }
                     else -> {
                         val info = update.progressInfo
                         onProgress(
@@ -93,7 +118,10 @@ class MlKitSubjectSegmenter @Inject constructor(
             val request = ModuleInstallRequest.Builder().addApi(segmenter).setListener(listener).build()
             modules.installModules(request)
                 .addOnSuccessListener { if (it.areModulesAlreadyInstalled()) finish(true) }
-                .addOnFailureListener { finish(false) }
+                .addOnFailureListener {
+                    record("download", it)
+                    finish(false)
+                }
             cont.invokeOnCancellation { modules.unregisterListener(listener) }
         }
 
@@ -114,6 +142,10 @@ class MlKitSubjectSegmenter @Inject constructor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        record("segment", e)
+        null
+    } catch (e: OutOfMemoryError) {
+        record("segment", e)
         null
     }
 

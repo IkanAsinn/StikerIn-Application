@@ -235,7 +235,15 @@ class FakeSegmenter(
 
     override suspend fun availability(): SegmentationAvailability = availability
 
-    override suspend fun ensureModel(onProgress: (Float?) -> Unit): Boolean = when (availability) {
+    /** When set, [ensureModel] throws it, like a Play services call failing on a real phone. */
+    var ensureError: Exception? = null
+
+    override var lastError: String? = null
+
+    override suspend fun ensureModel(onProgress: (Float?) -> Unit): Boolean = ensureError?.let {
+        lastError = "download: ${it.message}"
+        throw it
+    } ?: when (availability) {
         SegmentationAvailability.Ready -> true
         SegmentationAvailability.Unsupported -> false
         SegmentationAvailability.NeedsDownload -> {
