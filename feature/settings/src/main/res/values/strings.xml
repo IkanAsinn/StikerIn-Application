@@ -10,4 +10,8 @@
     <string name="settings_version">Stikerin versi %1$s</string>
     <string name="settings_about_body">Gratis, tanpa iklan. Semua foto diproses di HP kamu dan tidak dikirim ke server.</string>
     <string name="settings_license">Font Inter dipakai dengan SIL Open Font License 1.1.</string>
+    <string name="settings_crash_section">Laporan crash terakhir</string>
+    <string name="settings_crash_body">Aplikasi sempat tertutup karena error. Salin laporannya lalu kirim ke pembuat aplikasi. Laporan ini hanya tersimpan di HP.</string>
+    <string name="settings_crash_copy">Salin</string>
+    <string name="settings_crash_clear">Hapus</string>
 </resources>
