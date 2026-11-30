@@ -62,16 +62,33 @@ class NewStickerViewModelTest {
     )
 
     @Test
-    fun pickImage_thenEmoji_enablesSave() = runTest {
+    fun pickImage_enablesSave_withoutEmoji() = runTest {
         val vm = viewModel()
         assertThat(vm.uiState.value.canSave).isFalse()
         vm.onImagePicked(uri)
         assertThat(vm.uiState.value.image!!.width).isEqualTo(1000)
-        assertThat(vm.uiState.value.canSave).isFalse()
+        assertThat(vm.uiState.value.canSave).isTrue()
         vm.setEmojis(listOf("😀", "😂", "😡", "😴"))
         assertThat(vm.uiState.value.emojis).hasSize(3)
         assertThat(vm.uiState.value.canSave).isTrue()
         assertThat(vm.hasSource).isTrue()
+    }
+
+    @Test
+    fun save_withoutEmoji_usesTheDefaultEmoji() = runTest {
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        vm.save()
+        assertThat(stickers.added.single().third).containsExactly(NewStickerViewModel.DEFAULT_EMOJI)
+    }
+
+    @Test
+    fun save_keepsChosenEmojis() = runTest {
+        val vm = viewModel()
+        vm.onImagePicked(uri)
+        vm.setEmojis(listOf("😂"))
+        vm.save()
+        assertThat(stickers.added.single().third).containsExactly("😂")
     }
 
     @Test

@@ -59,7 +59,7 @@ data class NewStickerUiState(
     /** null = the user picks a pack when saving. */
     val targetPackId: String? = null,
 ) {
-    val canSave: Boolean get() = image != null && emojis.isNotEmpty() && !saving && !loading
+    val canSave: Boolean get() = image != null && !saving && !loading
     val isAnimated: Boolean get() = animated != null
 }
 
@@ -204,14 +204,16 @@ class NewStickerViewModel @Inject constructor(
         viewModelScope.launch {
             var packId: String? = null
             var stickerId: String? = null
+            // WhatsApp needs at least one emoji per sticker; it can be changed later in the pack.
+            val emojis = state.emojis.ifEmpty { listOf(DEFAULT_EMOJI) }
             val error = try {
                 packId = resolvePackId()
                 val animated = state.animated
                 val result = if (animated != null) {
-                    stickerRepository.addAnimatedSticker(packId, animated.file, animated.isGif, state.crop, state.emojis)
+                    stickerRepository.addAnimatedSticker(packId, animated.file, animated.isGif, state.crop, emojis)
                 } else {
                     val rendered = withContext(io) { imageSource.render(image, state.crop) }
-                    stickerRepository.addStaticSticker(packId, rendered, state.emojis)
+                    stickerRepository.addStaticSticker(packId, rendered, emojis)
                 }
                 when (result) {
                     is AddStickerResult.Success -> {
@@ -241,6 +243,9 @@ class NewStickerViewModel @Inject constructor(
 
     companion object {
         const val PACK_ID_ARG = "packId"
+
+        /** Given to a sticker saved without an emoji. */
+        const val DEFAULT_EMOJI = "\uD83D\uDE42"
         private const val SOURCE_URI_KEY = "sourceUri"
         private const val MAX_STICKERS = 30
         private const val MAX_EMOJIS = 3

@@ -20,4 +20,5 @@
     <string name="picker_error_wrong_type_animated">Pack statis tidak bisa diisi stiker animasi.</string>
     <string name="picker_animated_hint">Stiker animasi: 4 detik pertama dipakai dan latar asli dipertahankan. Atur potongan dan fps di tab Animasi.</string>
     <string name="picker_error_save_failed">Stiker gagal disimpan. Pastikan penyimpanan HP masih cukup, lalu coba lagi.</string>
+    <string name="new_sticker_emoji_hint">Opsional, maksimal 3. Kalau kosong, stiker diberi %1$s. WhatsApp memakai emoji untuk mencari stiker.</string>
 </resources>
