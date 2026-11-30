@@ -51,7 +51,15 @@ class MlKitSubjectSegmenter @Inject constructor(
     }
 
     override suspend fun availability(): SegmentationAvailability {
-        val playServices = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+        val playServices = try {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+        } catch (e: Exception) {
+            record("play services", e)
+            return SegmentationAvailability.Unsupported
+        } catch (e: LinkageError) {
+            record("play services", e)
+            return SegmentationAvailability.Unsupported
+        }
         // Only a phone without Play services is a dead end. An outdated or updating Play services,
         // or a failed check, is worth a download attempt: the user can retry if that fails too.
         if (playServices in NO_PLAY_SERVICES) {
@@ -69,6 +77,10 @@ class MlKitSubjectSegmenter @Inject constructor(
         } catch (e: Exception) {
             record("check", e)
             SegmentationAvailability.NeedsDownload
+        } catch (e: LinkageError) {
+            // A Play services class missing from this build or phone: nothing to download.
+            record("check", e)
+            SegmentationAvailability.Unsupported
         }
     }
 
@@ -86,14 +98,26 @@ class MlKitSubjectSegmenter @Inject constructor(
             // Play services can also throw right away (e.g. an API it does not offer on this phone).
             record("download", e)
             false
+        } catch (e: LinkageError) {
+            record("download", e)
+            false
         }
     }
 
     private suspend fun download(onProgress: (Float?) -> Unit): Boolean =
         suspendCancellableCoroutine { cont ->
             lateinit var listener: InstallStatusListener
+            // Runs on Play services callbacks and in the cancellation handler, where an exception
+            // would crash the app instead of reaching the caller.
+            fun unregister() {
+                try {
+                    modules.unregisterListener(listener)
+                } catch (e: Exception) {
+                    record("unregister", e)
+                }
+            }
             fun finish(ok: Boolean) {
-                modules.unregisterListener(listener)
+                unregister()
                 if (cont.isActive) cont.resume(ok)
             }
             listener = InstallStatusListener { update: ModuleInstallStatusUpdate ->
@@ -105,13 +129,16 @@ class MlKitSubjectSegmenter @Inject constructor(
                     }
                     else -> {
                         val info = update.progressInfo
-                        onProgress(
-                            if (info != null && info.totalBytesToDownload > 0) {
-                                info.bytesDownloaded.toFloat() / info.totalBytesToDownload
-                            } else {
-                                null
-                            },
-                        )
+                        val fraction = if (info != null && info.totalBytesToDownload > 0) {
+                            info.bytesDownloaded.toFloat() / info.totalBytesToDownload
+                        } else {
+                            null
+                        }
+                        try {
+                            onProgress(fraction)
+                        } catch (e: Exception) {
+                            record("progress", e)
+                        }
                     }
                 }
             }
@@ -122,7 +149,7 @@ class MlKitSubjectSegmenter @Inject constructor(
                     record("download", it)
                     finish(false)
                 }
-            cont.invokeOnCancellation { modules.unregisterListener(listener) }
+            cont.invokeOnCancellation { unregister() }
         }
 
     override suspend fun segment(bitmap: Bitmap): AlphaMask? = try {
@@ -145,6 +172,9 @@ class MlKitSubjectSegmenter @Inject constructor(
         record("segment", e)
         null
     } catch (e: OutOfMemoryError) {
+        record("segment", e)
+        null
+    } catch (e: LinkageError) {
         record("segment", e)
         null
     }
