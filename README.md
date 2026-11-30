@@ -31,7 +31,7 @@ Editornya non-destruktif: sumber asli, mask, dan layer disimpan terpisah. Karena
 
 ## Unduh
 
-APK dibagikan lewat [GitHub Releases](https://github.com/IkanAsinn/StikerIn-Application/releases). Selain itu, setiap build CI melampirkan APK debug sebagai artifact `stikerin-debug`.
+Unduh APK `stikerin-vX.Y.Z.apk` dari [GitHub Releases](https://github.com/IkanAsinn/StikerIn-Application/releases). APK ini ditandatangani dengan keystore rilis. Artifact `stikerin-debug` dari build CI hanya untuk pengujian, jangan dipasang di HP yang dipakai sehari-hari: APK debug tidak bisa di-update ke versi rilis tanpa uninstall, dan uninstall menghapus semua pack.
 
 Syarat HP: Android 9 (API 28) atau lebih baru. Untuk hapus background otomatis, HP juga perlu Google Play services.
 

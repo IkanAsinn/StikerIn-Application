@@ -10,12 +10,27 @@ android {
     defaultConfig {
         // Final package (see CLAUDE.md): the WhatsApp sticker provider authority is derived from it.
         applicationId = "com.ikanasinn.stikerin"
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "1.0.0"
+    }
+
+    // Release signing comes from the environment (GitHub Secrets in CI); the keystore is never
+    // committed. Without it the release build is left unsigned and cannot be installed.
+    val keystorePath = System.getenv("STIKERIN_KEYSTORE_PATH")
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("STIKERIN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("STIKERIN_KEY_ALIAS")
+                keyPassword = System.getenv("STIKERIN_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
