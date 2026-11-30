@@ -110,3 +110,5 @@ jobs:
         with:
           files: stikerin-${{ github.ref_name }}.apk
           fail_on_unmatched_files: true
+          # Notes live in the repo (docs/releases/<tag>.md); the tag build fails if they are missing.
+          body_path: docs/releases/${{ github.ref_name }}.md
