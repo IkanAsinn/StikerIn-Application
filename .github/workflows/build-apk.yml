@@ -85,8 +85,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
 
       # Releases ship only the APK signed with the release keystore, never the debug build.
+      # Pushes to main build it too, so a broken keystore secret shows up before tagging.
       - name: Build signed release APK
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STIKERIN_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -99,7 +100,9 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace
           rm -f "$STIKERIN_KEYSTORE_PATH"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
-          mv app/build/outputs/apk/release/app-release.apk "stikerin-${GITHUB_REF_NAME}.apk"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            mv app/build/outputs/apk/release/app-release.apk "stikerin-${GITHUB_REF_NAME}.apk"
+          fi
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
