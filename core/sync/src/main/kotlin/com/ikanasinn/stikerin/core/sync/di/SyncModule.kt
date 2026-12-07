@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.work.WorkManager
 import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.repository.Clock
+import com.ikanasinn.stikerin.core.data.repository.LegacyIdMigration
 import com.ikanasinn.stikerin.core.data.sync.PackSyncStore
 import com.ikanasinn.stikerin.core.fonts.FontRepository
 import com.ikanasinn.stikerin.core.sync.BackupManager
@@ -85,14 +86,18 @@ object SyncModule {
         conflictName = { name -> context.getString(R.string.sync_conflict_name, name).take(MAX_PACK_NAME) },
     )
 
+    /** One per process: the runner keeps two sync runs from overlapping. */
     @Provides
+    @Singleton
     fun provideRunner(
         auth: AuthRepository,
         engine: SyncEngine,
         api: StikerinApi,
+        store: PackSyncStore,
         status: SyncStatusStore,
         clock: Clock,
-    ): SyncRunner = SyncRunner(auth, engine, api, status, clock)
+        idMigration: LegacyIdMigration,
+    ): SyncRunner = SyncRunner(auth, engine, api, store, status, clock, idMigration.finished)
 
     @Provides
     @Singleton

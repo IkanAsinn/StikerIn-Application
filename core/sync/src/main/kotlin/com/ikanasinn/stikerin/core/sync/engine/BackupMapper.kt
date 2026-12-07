@@ -2,6 +2,7 @@ package com.ikanasinn.stikerin.core.sync.engine
 
 import com.ikanasinn.stikerin.core.data.sync.BackupPack
 import com.ikanasinn.stikerin.core.data.sync.BackupSticker
+import com.ikanasinn.stikerin.core.data.sync.RestoreException
 import com.ikanasinn.stikerin.core.model.CropState
 import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.model.QualityEffect
@@ -10,6 +11,7 @@ import com.ikanasinn.stikerin.core.sync.api.PackDto
 import com.ikanasinn.stikerin.core.sync.api.SavePackDto
 import com.ikanasinn.stikerin.core.sync.api.SourceKinds
 import com.ikanasinn.stikerin.core.sync.api.StickerDto
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -156,12 +158,14 @@ internal object BackupMapper {
 
     /**
      * The local form of a server pack, with every file id replaced by the path of its downloaded
-     * copy from [files]. Returns null when a file the pack needs was not downloaded.
+     * copy from [files]. Returns null when a file the pack needs was not downloaded. Throws
+     * [RestoreException] when the pack's sourceOptions or effect cannot be read (e.g. written by
+     * a newer app): applying it without them would lose them on the next push.
      */
     fun toBackupPack(pack: PackDto, files: Map<String, String>): BackupPack? {
         val stickers = pack.stickers.map { dto ->
             val sourcePath = dto.sourceFileId?.let(files::get) ?: return null
-            val options = dto.sourceOptions?.let { json.decodeFromJsonElement<SourceOptions>(it) } ?: SourceOptions()
+            val options = dto.sourceOptions?.let { decode<SourceOptions>(pack.id, it) } ?: SourceOptions()
             val fps = options.fps ?: StickerSource.Animated.DEFAULT_FPS
             val crop = options.crop ?: CropState()
             val start = (dto.trimStartMs ?: 0).toLong()
@@ -178,7 +182,7 @@ internal object BackupMapper {
                 source = source,
                 maskPath = dto.maskFileId?.let { files[it] ?: return null },
                 layers = dto.layers.mapNotNull { toLayer(it, files) },
-                effect = dto.effect?.takeIf { it is JsonObject }?.let { json.decodeFromJsonElement<QualityEffect>(it) },
+                effect = dto.effect?.takeIf { it is JsonObject }?.let { decode<QualityEffect>(pack.id, it) },
             )
         }
         return BackupPack(
@@ -189,6 +193,14 @@ internal object BackupMapper {
             trayPath = pack.trayFileId?.let(files::get),
             stickers = stickers,
         )
+    }
+
+    private inline fun <reified T> decode(packId: String, element: JsonElement): T = try {
+        json.decodeFromJsonElement<T>(element)
+    } catch (e: SerializationException) {
+        throw RestoreException("Pack $packId has data this app cannot read", e)
+    } catch (e: IllegalArgumentException) {
+        throw RestoreException("Pack $packId has data this app cannot read", e)
     }
 
     /** A layer this app cannot read (e.g. from a newer version) is left out. */

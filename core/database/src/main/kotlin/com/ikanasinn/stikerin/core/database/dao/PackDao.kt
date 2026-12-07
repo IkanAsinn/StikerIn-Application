@@ -54,7 +54,7 @@ interface PackDao {
      * and so stays "changed since the last sync".
      */
     @Query("UPDATE packs SET synced_version = :localVersion, remote_version = :remoteVersion WHERE id = :id")
-    suspend fun markSynced(id: String, localVersion: Int, remoteVersion: Int)
+    suspend fun markSynced(id: String, localVersion: Int, remoteVersion: Int): Int
 
     /** Partial updates bump `version` in SQL so a concurrent write never rolls it back. */
     @Query(

@@ -87,6 +87,10 @@ class FileStore(private val rootDir: File) {
         packDir(packId).deleteRecursively()
     }
 
+    /** Names of the pack directories on disk (each one is a pack id). */
+    fun packDirNames(): List<String> =
+        rootDir.listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty()
+
     fun deleteSticker(packId: String, stickerId: String) {
         stickerSourceFile(packId, stickerId).delete()
         animatedSourceFile(packId, stickerId, isGif = true).delete()

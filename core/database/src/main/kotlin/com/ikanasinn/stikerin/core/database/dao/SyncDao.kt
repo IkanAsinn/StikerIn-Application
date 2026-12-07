@@ -32,6 +32,9 @@ interface SyncDao {
     @Query("DELETE FROM sync_deleted_packs WHERE id = :id")
     suspend fun deleteDeletedPack(id: String)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM sync_deleted_packs WHERE id = :id)")
+    suspend fun isDeletedPack(id: String): Boolean
+
     /** Forgets everything about the server, e.g. after signing in with another account. */
     @Query("UPDATE packs SET synced_version = NULL, remote_version = NULL")
     suspend fun resetPacks()

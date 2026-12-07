@@ -14,6 +14,7 @@ import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
 import com.ikanasinn.stikerin.core.database.dao.SyncDao
+import com.ikanasinn.stikerin.core.database.entity.DeletedPackEntity
 import com.ikanasinn.stikerin.core.database.entity.PackEntity
 import com.ikanasinn.stikerin.core.database.entity.StickerEntity
 import com.ikanasinn.stikerin.core.database.entity.SyncFileEntity
@@ -36,7 +37,13 @@ import java.io.IOException
 import javax.inject.Inject
 
 /** A pack from the server that cannot be shown on this phone (a missing file, or it does not fit WhatsApp's limits). */
-class RestoreException(message: String) : IOException(message)
+class RestoreException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/**
+ * The pack changed on this phone (edited, deleted or created) while the sync was working on it,
+ * so the sync's change was not applied. The next sync looks at the pack again.
+ */
+class LocalChangedException(packId: String) : Exception("Pack $packId changed on this phone during the sync")
 
 /** The local side of the backup sync: what to upload, and applying what the server has. */
 interface PackSyncStore {
@@ -50,7 +57,10 @@ interface PackSyncStore {
     /** The pack as it is now, or null when it no longer exists. */
     suspend fun readPack(id: String): LocalBackupPack?
 
-    /** Records that [localVersion] of the pack is on the server as [remoteVersion]. */
+    /**
+     * Records that [localVersion] of the pack is on the server as [remoteVersion]. If the pack was
+     * deleted on this phone meanwhile, it is marked for deletion on the server instead.
+     */
     suspend fun markSynced(id: String, localVersion: Int, remoteVersion: Int)
 
     /** Packs deleted on this phone that the server still has. */
@@ -62,14 +72,36 @@ interface PackSyncStore {
      * Makes the local pack exactly the server's copy, creating it if needed. Its stickers are
      * rendered again from the sources. [pack]'s files are copied into the pack; [remoteFiles]
      * (by path in [pack]) are remembered so they are not uploaded again.
+     *
+     * [expectedVersion] is the local version the sync decided on (null = the pack did not exist
+     * here). If the pack changed since, nothing is applied and [LocalChangedException] is thrown.
      */
-    suspend fun applyRemote(pack: BackupPack, remoteVersion: Int, remoteFiles: Map<String, RemoteFile>)
+    suspend fun applyRemote(
+        pack: BackupPack,
+        remoteVersion: Int,
+        remoteFiles: Map<String, RemoteFile>,
+        expectedVersion: Int?,
+    )
 
-    /** Deletes the pack on this phone only (it was deleted on another phone). */
-    suspend fun deleteLocal(id: String)
+    /**
+     * Deletes the pack on this phone only (it was deleted on another phone). Throws
+     * [LocalChangedException] if its version is no longer [expectedVersion].
+     */
+    suspend fun deleteLocal(id: String, expectedVersion: Int)
 
-    /** Copies the pack under a new id and [name], as a pack the server has never seen. Returns its id. */
+    /**
+     * Copies the pack under a new id and [name], as a pack the server has never seen; its version
+     * is 1 and WhatsApp sees it as a new pack. Returns its id, or null if the pack is gone.
+     */
     suspend fun copyAsNewPack(id: String, name: String): String?
+
+    /**
+     * Moves the pack to a new id the server has never seen, in one step: the copy keeps the name
+     * and the identifier WhatsApp knows the pack by, and the original is removed. Used when the
+     * server can no longer take the pack under its id. Throws [LocalChangedException] if its
+     * version is no longer [expectedVersion].
+     */
+    suspend fun replaceWithCopy(id: String, expectedVersion: Int): String
 
     /** The server copy of the file at [path], if it was uploaded and has not changed since. */
     suspend fun remoteFile(path: String): RemoteFile?
@@ -138,7 +170,12 @@ class OfflinePackSyncStore @Inject constructor(
     }
 
     override suspend fun markSynced(id: String, localVersion: Int, remoteVersion: Int) = withContext(io) {
-        packDao.markSynced(id, localVersion, remoteVersion)
+        transactions.run {
+            if (packDao.markSynced(id, localVersion, remoteVersion) == 0) {
+                // Deleted on this phone while it was being uploaded for the first time.
+                syncDao.insertDeletedPack(DeletedPackEntity(id))
+            }
+        }
     }
 
     override suspend fun deletedPackIds(): List<String> = withContext(io) {
@@ -153,6 +190,7 @@ class OfflinePackSyncStore @Inject constructor(
         pack: BackupPack,
         remoteVersion: Int,
         remoteFiles: Map<String, RemoteFile>,
+        expectedVersion: Int?,
     ) = withContext(io) {
         val packId = pack.id
         val revision = fileStore.newRevision()
@@ -223,8 +261,18 @@ class OfflinePackSyncStore @Inject constructor(
             withContext(NonCancellable) {
                 transactions.run {
                     val old = packDao.get(packId)
+                    if (old?.version != expectedVersion || (old == null && syncDao.isDeletedPack(packId))) {
+                        throw LocalChangedException(packId)
+                    }
                     val oldStickers = stickerDao.getForPack(packId)
                     val now = clock.now()
+                    val keptIds = stickers.map { it.id }.toSet()
+                    // The tray keeps following its sticker while it is the same file as before.
+                    val oldTrayRemoteId = old?.trayIconPath?.let { syncDao.getFile(it)?.remoteId }
+                    val newTrayRemoteId = pack.trayPath?.let { remoteFiles[it]?.id }
+                    val trayStickerId = old?.trayStickerId?.takeIf {
+                        it in keptIds && oldTrayRemoteId != null && oldTrayRemoteId == newTrayRemoteId
+                    }
                     // A changed version makes WhatsApp reload the pack.
                     val version = (old?.version ?: 0) + 1
                     val entity = PackEntity(
@@ -236,14 +284,13 @@ class OfflinePackSyncStore @Inject constructor(
                         version = version,
                         createdAt = old?.createdAt ?: now,
                         updatedAt = now,
-                        trayStickerId = null,
+                        trayStickerId = trayStickerId,
                         syncedVersion = version,
                         remoteVersion = remoteVersion,
                         // WhatsApp keeps knowing the pack by the identifier it was added with.
                         whatsappIdentifier = old?.whatsappIdentifier,
                     )
                     if (old == null) packDao.insert(entity) else packDao.update(entity)
-                    val keptIds = stickers.map { it.id }.toSet()
                     removedStickerIds = oldStickers.map { it.id }.filter { it !in keptIds }
                     removedStickerIds.forEach { stickerDao.delete(it) }
                     stickers.forEach { sticker ->
@@ -253,7 +300,6 @@ class OfflinePackSyncStore @Inject constructor(
                     remembered.forEach { (file, remote) ->
                         syncDao.putFile(SyncFileEntity(file.path, file.length(), file.lastModified(), remote.sha256, remote.id))
                     }
-                    syncDao.deleteDeletedPack(packId)
                     stale = listOf(old?.trayIconPath) + oldStickers.filter { it.id in keptIds }.flatMap { it.paths() }
                 }
                 committed = true
@@ -271,9 +317,10 @@ class OfflinePackSyncStore @Inject constructor(
         }
     }
 
-    override suspend fun deleteLocal(id: String) = withContext(io) {
+    override suspend fun deleteLocal(id: String, expectedVersion: Int) = withContext(io) {
         withContext(NonCancellable) {
             transactions.run {
+                if (packDao.get(id)?.version != expectedVersion) throw LocalChangedException(id)
                 packDao.delete(id)
                 syncDao.deleteDeletedPack(id)
             }
@@ -283,7 +330,32 @@ class OfflinePackSyncStore @Inject constructor(
 
     override suspend fun copyAsNewPack(id: String, name: String): String? = withContext(io) {
         val pack = packDao.get(id) ?: return@withContext null
-        val stickers = stickerDao.getForPack(id)
+        copyPack(pack, stickerDao.getForPack(id), name = name, whatsappIdentifier = null) { }
+    }
+
+    override suspend fun replaceWithCopy(id: String, expectedVersion: Int): String = withContext(io) {
+        val pack = packDao.get(id)?.takeIf { it.version == expectedVersion } ?: throw LocalChangedException(id)
+        val newId = copyPack(pack, stickerDao.getForPack(id), name = pack.name, whatsappIdentifier = pack.whatsappIdentifier ?: pack.id) {
+            // Same transaction as the insert: either both packs are swapped or nothing changes.
+            if (packDao.get(id)?.version != expectedVersion) throw LocalChangedException(id)
+            packDao.delete(id)
+            syncDao.deleteDeletedPack(id)
+        }
+        fileStore.deletePack(id)
+        newId
+    }
+
+    /**
+     * Inserts a copy of [pack] under new UUIDv7 ids, as a pack the server has never seen, and runs
+     * [alsoInTransaction] in the same transaction. Returns the copy's id.
+     */
+    private suspend fun copyPack(
+        pack: PackEntity,
+        stickers: List<StickerEntity>,
+        name: String,
+        whatsappIdentifier: String?,
+        alsoInTransaction: suspend () -> Unit,
+    ): String {
         val newPackId = Ids.newId()
         var committed = false
         try {
@@ -302,17 +374,18 @@ class OfflinePackSyncStore @Inject constructor(
                             updatedAt = now,
                             syncedVersion = null,
                             remoteVersion = null,
-                            whatsappIdentifier = null,
+                            whatsappIdentifier = whatsappIdentifier,
                         ),
                     )
                     copy.stickers.forEach { stickerDao.insert(it) }
+                    alsoInTransaction()
                 }
                 committed = true
             }
         } finally {
             if (!committed) fileStore.deletePack(newPackId)
         }
-        newPackId
+        return newPackId
     }
 
     override suspend fun remoteFile(path: String): RemoteFile? = withContext(io) {

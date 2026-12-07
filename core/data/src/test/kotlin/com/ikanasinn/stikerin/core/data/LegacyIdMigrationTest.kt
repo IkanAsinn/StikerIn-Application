@@ -97,6 +97,57 @@ class LegacyIdMigrationTest : RepositoryTestBase() {
         assertThat((sticker.layers.single() as Layer.Text).text).isEqualTo("Halo")
     }
 
+    @Test
+    fun finished_becomesTrueWhenTheRunEnds() = runTest(dispatcher) {
+        val migration = migration()
+        assertThat(migration.finished.value).isFalse()
+
+        migration.run()
+
+        assertThat(migration.finished.value).isTrue()
+    }
+
+    @Test
+    fun aBrokenLegacyPack_doesNotStopTheOthers() = runTest(dispatcher) {
+        // Inserted first, so it comes first: its source file is missing and it cannot be copied.
+        db.packDao().insert(
+            PackEntity(
+                id = BROKEN_PACK, name = "Rusak", author = "Ana", isAnimated = false, trayIconPath = null,
+                version = 1, createdAt = 1, updatedAt = 1,
+            ),
+        )
+        db.stickerDao().insert(
+            Sticker(
+                id = "7b6a5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d", packId = BROKEN_PACK, order = 0,
+                source = StickerSource.Image("/missing/src.png"), maskPath = null, keepBackground = true,
+                layers = emptyList(), emojis = listOf("😀"), effect = null, renderedPath = null,
+            ).toEntity(createdAt = 1),
+        )
+        insertLegacyPack()
+        val migration = migration()
+
+        assertThat(migration.run()).isEqualTo(1)
+
+        assertThat(migration.finished.value).isTrue()
+        val ids = db.packDao().getAll().map { it.id }
+        assertThat(ids).contains(BROKEN_PACK)
+        assertThat(ids).doesNotContain(LEGACY_PACK)
+        assertThat(packs.getPackByWhatsAppIdBlocking(LEGACY_PACK)).isNotNull()
+    }
+
+    @Test
+    fun leftoverDirectoriesOfDeletedPacks_areRemoved() = runTest(dispatcher) {
+        val pack = packs.createPack("Baru", "Ana")
+        (stickers.addStaticSticker(pack.id, bitmap(), listOf("😀")) as AddStickerResult.Success)
+        val orphan = fileStore.packDir(Ids.newId()).apply { mkdirs() }
+        File(orphan, "src_x.png").writeBytes(ByteArray(4))
+
+        migration().run()
+
+        assertThat(orphan.exists()).isFalse()
+        assertThat(fileStore.packDir(pack.id).exists()).isTrue()
+    }
+
     private suspend fun insertLegacyPack() {
         val dir = fileStore.packDir(LEGACY_PACK).apply { mkdirs() }
         val source = File(dir, "src_$LEGACY_STICKER.png").apply { writeBytes(ByteArray(10) { 1 }) }
@@ -133,6 +184,7 @@ class LegacyIdMigrationTest : RepositoryTestBase() {
         const val LEGACY_PACK = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e"
         const val LEGACY_STICKER = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"
         const val LEGACY_LAYER = "9c8b7a6d-5e4f-4321-8abc-def012345678"
+        const val BROKEN_PACK = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
         val WEBP = ByteArray(20) { 9 }
     }
 }

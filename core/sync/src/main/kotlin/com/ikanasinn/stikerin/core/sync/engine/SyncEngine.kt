@@ -1,6 +1,7 @@
 package com.ikanasinn.stikerin.core.sync.engine
 
 import com.ikanasinn.stikerin.core.data.sync.BackupPack
+import com.ikanasinn.stikerin.core.data.sync.LocalChangedException
 import com.ikanasinn.stikerin.core.data.sync.PackSyncState
 import com.ikanasinn.stikerin.core.data.sync.PackSyncStore
 import com.ikanasinn.stikerin.core.data.sync.RemoteFile
@@ -16,6 +17,8 @@ import com.ikanasinn.stikerin.core.sync.api.SavePackDto
 import com.ikanasinn.stikerin.core.sync.api.StikerinApi
 import com.ikanasinn.stikerin.core.sync.api.UploadRequestDto
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -58,8 +61,15 @@ class SyncEngine(
 ) {
     private var report = SyncReport()
 
+    /**
+     * Packs not pushed in this run: those that failed while pulling (pushing them would only fail
+     * again) and those edited while pulling (decided again, with the server's copy, next time).
+     */
+    private val notToPush = mutableSetOf<String>()
+
     suspend fun sync(): SyncReport {
         report = SyncReport()
+        notToPush.clear()
         try {
             pushDeletions()
             pull()
@@ -85,22 +95,29 @@ class SyncEngine(
     private suspend fun pull() {
         val changes = api.packsChangedSince(cursors.cursor())
         var failures = 0
+        var deferred = 0
         for (remote in changes.packs) {
             val local = store.syncStates().firstOrNull { it.id == remote.id }
             try {
                 applyPulled(remote, local)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: LocalChangedException) {
+                // Edited on this phone meanwhile: decided again on the next sync.
+                deferred++
+                notToPush += remote.id
             } catch (e: RestoreException) {
                 failures++
+                notToPush += remote.id
             } catch (e: ApiException) {
                 if (e is ApiException.Unauthorized || e is ApiException.Forbidden) throw e
                 failures++
+                notToPush += remote.id
             }
         }
         report = report.copy(failed = report.failed + failures)
-        // A pack that failed is pulled again next time.
-        if (failures == 0) cursors.setCursor(changes.nextSince)
+        // A pack that failed or was skipped is pulled again next time.
+        if (failures == 0 && deferred == 0) cursors.setCursor(changes.nextSince)
     }
 
     private suspend fun applyPulled(remote: PackDto, local: PackSyncState?) {
@@ -108,25 +125,32 @@ class SyncEngine(
             if (local == null) return
             if (local.hasLocalChanges && local.remoteVersion != null) {
                 // Deleted elsewhere, edited here: keep this phone's version as a new pack.
-                keepLocalCopy(remote.id, sameName = true)
+                store.replaceWithCopy(remote.id, local.version)
+                report = report.copy(conflicts = report.conflicts + 1)
+            } else {
+                store.deleteLocal(remote.id, local.version)
             }
-            store.deleteLocal(remote.id)
             report = report.copy(deleted = report.deleted + 1)
             return
         }
         when {
-            local == null -> restore(remote)
+            local == null -> restore(remote, expectedVersion = null)
             local.remoteVersion == remote.version -> Unit
-            !local.hasLocalChanges -> restore(remote)
+            !local.hasLocalChanges -> restore(remote, expectedVersion = local.version)
             else -> {
-                keepLocalCopy(remote.id, sameName = false)
-                restore(remote)
+                val pack = store.readPack(remote.id)?.pack ?: throw LocalChangedException(remote.id)
+                if (sameContent(pack, remote)) {
+                    // This phone's save reached the server but its answer did not reach the phone.
+                    store.markSynced(remote.id, local.version, remote.version)
+                } else {
+                    keepBoth(remote, local.version)
+                }
             }
         }
     }
 
     private suspend fun push() {
-        for (state in store.syncStates().filter { it.hasLocalChanges }) {
+        for (state in store.syncStates().filter { it.hasLocalChanges && it.id !in notToPush }) {
             try {
                 pushPack(state.id)
             } catch (e: CancellationException) {
@@ -134,6 +158,8 @@ class SyncEngine(
             } catch (e: ApiException.QuotaExceeded) {
                 // Nothing else fits either; the user sees it in the backup status.
                 throw e
+            } catch (e: LocalChangedException) {
+                // Changed on this phone meanwhile: pushed on the next sync.
             } catch (e: ApiException.BadRequest) {
                 report = report.copy(failed = report.failed + 1)
             } catch (e: RestoreException) {
@@ -142,27 +168,33 @@ class SyncEngine(
         }
     }
 
-    private suspend fun pushPack(id: String) {
+    /** Pushes pack [id]; a pack moved to a new id is pushed under that id once, in the same run. */
+    private suspend fun pushPack(id: String, moved: Boolean = false) {
         val local = store.readPack(id) ?: return
         val state = local.state
         val body = toSaveDto(local.pack, state.remoteVersion)
         val saved = try {
             if (state.remoteVersion == null) api.createPack(body) else api.updatePack(body)
         } catch (e: ApiException.Conflict) {
-            resolvePushConflict(local.pack)
+            val newId = resolvePushConflict(local.pack, state.version)
+            if (newId != null && !moved) pushPack(newId, moved = true)
             return
         } catch (e: ApiException.NotFound) {
             // Deleted on another phone meanwhile: keep this phone's version as a new pack.
-            keepLocalCopy(id, sameName = true)
-            store.deleteLocal(id)
+            val newId = store.replaceWithCopy(id, state.version)
+            report = report.copy(conflicts = report.conflicts + 1)
+            if (!moved) pushPack(newId, moved = true)
             return
         }
         store.markSynced(id, state.version, saved.version)
         report = report.copy(uploaded = report.uploaded + 1)
     }
 
-    /** The server refused the save: the pack changed there, or its id is taken. */
-    private suspend fun resolvePushConflict(pack: BackupPack) {
+    /**
+     * The server refused the save: the pack changed there, or its id is taken. Returns the pack's
+     * new id when it had to move to one.
+     */
+    private suspend fun resolvePushConflict(pack: BackupPack, localVersion: Int): String? {
         val remote = try {
             api.getPack(pack.id)
         } catch (e: ApiException.NotFound) {
@@ -170,22 +202,84 @@ class SyncEngine(
         }
         if (remote == null) {
             // The id is taken (e.g. a pack of another account, or deleted on the server): a new id.
-            keepLocalCopy(pack.id, sameName = true)
-            store.deleteLocal(pack.id)
-            return
+            val newId = store.replaceWithCopy(pack.id, localVersion)
+            report = report.copy(conflicts = report.conflicts + 1)
+            return newId
         }
-        keepLocalCopy(pack.id, sameName = false)
-        restore(remote)
+        if (sameContent(pack, remote)) {
+            // An earlier save went through but its answer was lost: nothing to resolve.
+            store.markSynced(pack.id, localVersion, remote.version)
+        } else {
+            keepBoth(remote, localVersion)
+        }
+        return null
     }
 
-    /** Copies the local pack under a new id, so the next push sends it as a new pack. */
-    private suspend fun keepLocalCopy(id: String, sameName: Boolean) {
-        val name = store.readPack(id)?.pack?.name ?: return
-        store.copyAsNewPack(id, if (sameName) name else conflictName(name))
+    /**
+     * The pack changed on both sides: this phone's version is kept as a new pack named by
+     * [conflictName] and the pack itself becomes the server's copy. If the server's copy cannot
+     * be applied, the new pack is removed again, so a retry never piles up copies.
+     */
+    private suspend fun keepBoth(remote: PackDto, localVersion: Int) {
+        val name = store.readPack(remote.id)?.pack?.name ?: throw LocalChangedException(remote.id)
+        val copyId = store.copyAsNewPack(remote.id, conflictName(name)) ?: throw LocalChangedException(remote.id)
+        try {
+            restore(remote, expectedVersion = localVersion)
+        } catch (e: Exception) {
+            withContext(NonCancellable) {
+                runCatching { store.deleteLocal(copyId, expectedVersion = 1) }
+            }
+            throw e
+        }
         report = report.copy(conflicts = report.conflicts + 1)
     }
 
-    private suspend fun restore(remote: PackDto) {
+    /**
+     * Whether the server's [remote] is exactly what this phone would send for [pack], judged by
+     * the files this phone uploaded. False whenever in doubt.
+     */
+    private suspend fun sameContent(pack: BackupPack, remote: PackDto): Boolean {
+        val ids = mutableMapOf<String, String>()
+        suspend fun known(path: String?) {
+            if (path != null && path !in ids) store.remoteFile(path)?.let { ids[path] = it.id }
+        }
+        val fontRefs = mutableMapOf<String, ImportedFontRef>()
+        known(pack.trayPath)
+        for (sticker in pack.stickers) {
+            known(
+                when (val source = sticker.source) {
+                    is StickerSource.Image -> source.path
+                    is StickerSource.Animated -> source.path
+                },
+            )
+            known(sticker.maskPath)
+            for (layer in sticker.layers) {
+                when (layer) {
+                    is Layer.Image -> {
+                        known(layer.path)
+                        known(layer.maskPath)
+                    }
+                    is Layer.Text -> if (layer.fontId !in fontRefs) {
+                        val font = fonts.importedFont(layer.fontId) ?: continue
+                        val fileId = store.remoteFile(font.file.path)?.id ?: continue
+                        fontRefs[layer.fontId] = ImportedFontRef(fileId, font.name)
+                    }
+                }
+            }
+        }
+        val mine = BackupMapper.toSaveDto(pack, baseVersion = null, fileId = ids::get, font = fontRefs::get)
+        val theirs = SavePackDto(
+            id = remote.id,
+            name = remote.name,
+            author = remote.author,
+            isAnimated = remote.isAnimated,
+            trayFileId = remote.trayFileId,
+            stickers = remote.stickers,
+        )
+        return mine == theirs
+    }
+
+    private suspend fun restore(remote: PackDto, expectedVersion: Int?) {
         stagingDir.mkdirs()
         val files = mutableMapOf<String, String>()
         val remoteFiles = mutableMapOf<String, RemoteFile>()
@@ -202,7 +296,7 @@ class SyncEngine(
         }
         BackupMapper.fontIds(remote).filter { FontIds.googleFamily(it) != null }.forEach { fonts.download(it) }
         val pack = BackupMapper.toBackupPack(remote, files) ?: throw RestoreException("Pack ${remote.id} is missing files")
-        store.applyRemote(pack, remote.version, remoteFiles)
+        store.applyRemote(pack, remote.version, remoteFiles, expectedVersion)
         report = report.copy(downloaded = report.downloaded + 1)
     }
 

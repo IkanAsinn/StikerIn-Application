@@ -2,6 +2,7 @@ package com.ikanasinn.stikerin.core.sync
 
 import com.ikanasinn.stikerin.core.data.sync.BackupPack
 import com.ikanasinn.stikerin.core.data.sync.LocalBackupPack
+import com.ikanasinn.stikerin.core.data.sync.LocalChangedException
 import com.ikanasinn.stikerin.core.data.sync.PackSyncState
 import com.ikanasinn.stikerin.core.data.sync.PackSyncStore
 import com.ikanasinn.stikerin.core.data.sync.RemoteFile
@@ -38,6 +39,20 @@ class FakeStikerinApi : StikerinApi {
     var deleted = mutableListOf<String>()
     var accountDeleted = false
 
+    /** The server saves, but its answer never reaches the phone (a dropped connection). */
+    var loseSaveResponses = false
+
+    /** Runs while a pack is being created, before the server answers (e.g. the user deletes it). */
+    var duringCreate: (String) -> Unit = {}
+
+    /** The server's id of the signed-in user. */
+    var userId = "me"
+
+    /** When set, pulls wait for it; [activePulls] counts pulls running at once. */
+    var pullGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var activePulls = 0
+    var maxActivePulls = 0
+
     fun pack(id: String): PackDto? = packs[id]?.first
 
     /** A change made on "another phone". */
@@ -45,9 +60,16 @@ class FakeStikerinApi : StikerinApi {
         packs[pack.id] = pack to ++clock
     }
 
-    override suspend fun me() = UserDto("me", quotaBytes = 1000, usedBytes = files.values.sumOf { it.size.toLong() })
+    override suspend fun me() = UserDto(userId, quotaBytes = 1000, usedBytes = files.values.sumOf { it.size.toLong() })
 
     override suspend fun packsChangedSince(since: String?): PackChangesDto {
+        activePulls++
+        maxActivePulls = maxOf(maxActivePulls, activePulls)
+        try {
+            pullGate?.await()
+        } finally {
+            activePulls--
+        }
         val from = since?.toInt() ?: 0
         return PackChangesDto(packs.values.filter { it.second > from }.map { it.first }, clock.toString())
     }
@@ -58,14 +80,20 @@ class FakeStikerinApi : StikerinApi {
     override suspend fun createPack(pack: SavePackDto): PackDto {
         if (packs.containsKey(pack.id)) throw ApiException.Conflict(null)
         checkFiles(pack)
-        return save(pack, version = 1)
+        duringCreate(pack.id)
+        return answer(save(pack, version = 1))
     }
 
     override suspend fun updatePack(pack: SavePackDto): PackDto {
         val current = packs[pack.id]?.first?.takeIf { it.utcDeletedDate == null } ?: throw ApiException.NotFound(null)
         if (current.version != pack.baseVersion) throw ApiException.Conflict(null)
         checkFiles(pack)
-        return save(pack, version = current.version + 1)
+        return answer(save(pack, version = current.version + 1))
+    }
+
+    private fun answer(saved: PackDto): PackDto {
+        if (loseSaveResponses) throw java.io.IOException("connection reset")
+        return saved
     }
 
     override suspend fun deletePack(id: String) {
@@ -136,13 +164,22 @@ class FakeStikerinApi : StikerinApi {
 
 /** An in-memory phone: packs with versions, files on disk under [root]. */
 class FakePackSyncStore(private val root: File) : PackSyncStore {
-    data class Entry(val pack: BackupPack, val version: Int, val syncedVersion: Int?, val remoteVersion: Int?)
+    data class Entry(
+        val pack: BackupPack,
+        val version: Int,
+        val syncedVersion: Int?,
+        val remoteVersion: Int?,
+        val whatsAppIdentifier: String? = null,
+    )
 
     val packs = MutableStateFlow<Map<String, Entry>>(emptyMap())
     val deleted = mutableSetOf<String>()
     private val remoteFiles = mutableMapOf<String, RemoteFile>()
     var failRestoreOf: String? = null
     val applied = mutableListOf<String>()
+
+    /** Runs at the start of applyRemote, like a user edit made while the pack's files download. */
+    var beforeApply: suspend (String) -> Unit = {}
 
     /** Creates or edits a pack on "this phone" (bumps its version). */
     fun edit(pack: BackupPack) {
@@ -172,7 +209,11 @@ class FakePackSyncStore(private val root: File) : PackSyncStore {
     override suspend fun readPack(id: String) = packs.value[id]?.let { LocalBackupPack(it.pack, it.state()) }
 
     override suspend fun markSynced(id: String, localVersion: Int, remoteVersion: Int) {
-        val entry = packs.value[id] ?: return
+        val entry = packs.value[id]
+        if (entry == null) {
+            deleted += id
+            return
+        }
         packs.value = packs.value + (id to entry.copy(syncedVersion = localVersion, remoteVersion = remoteVersion))
     }
 
@@ -182,8 +223,18 @@ class FakePackSyncStore(private val root: File) : PackSyncStore {
         deleted -= id
     }
 
-    override suspend fun applyRemote(pack: BackupPack, remoteVersion: Int, remoteFiles: Map<String, RemoteFile>) {
+    override suspend fun applyRemote(
+        pack: BackupPack,
+        remoteVersion: Int,
+        remoteFiles: Map<String, RemoteFile>,
+        expectedVersion: Int?,
+    ) {
+        beforeApply(pack.id)
         if (pack.id == failRestoreOf) throw RestoreException("broken")
+        val current = packs.value[pack.id]
+        if (current?.version != expectedVersion || (current == null && pack.id in deleted)) {
+            throw LocalChangedException(pack.id)
+        }
         // Like the real store: files move into the pack's own storage.
         fun place(path: String): String {
             val target = File(root, "${pack.id}/${File(path).name}")
@@ -207,25 +258,38 @@ class FakePackSyncStore(private val root: File) : PackSyncStore {
                 )
             },
         )
-        val version = (packs.value[pack.id]?.version ?: 0) + 1
-        packs.value = packs.value + (pack.id to Entry(placed, version, version, remoteVersion))
+        val version = (current?.version ?: 0) + 1
+        packs.value = packs.value + (pack.id to Entry(placed, version, version, remoteVersion, current?.whatsAppIdentifier))
         applied += pack.id
     }
 
-    override suspend fun deleteLocal(id: String) {
+    override suspend fun deleteLocal(id: String, expectedVersion: Int) {
+        if (packs.value[id]?.version != expectedVersion) throw LocalChangedException(id)
         packs.value = packs.value - id
         deleted -= id
     }
 
     override suspend fun copyAsNewPack(id: String, name: String): String? {
         val entry = packs.value[id] ?: return null
+        return insertCopy(entry, name, whatsAppIdentifier = null)
+    }
+
+    override suspend fun replaceWithCopy(id: String, expectedVersion: Int): String {
+        val entry = packs.value[id]?.takeIf { it.version == expectedVersion } ?: throw LocalChangedException(id)
+        val newId = insertCopy(entry, entry.pack.name, whatsAppIdentifier = entry.whatsAppIdentifier ?: id)
+        packs.value = packs.value - id
+        deleted -= id
+        return newId
+    }
+
+    private fun insertCopy(entry: Entry, name: String, whatsAppIdentifier: String?): String {
         val newId = Ids.newId()
         val copy = entry.pack.copy(
             id = newId,
             name = name,
             stickers = entry.pack.stickers.map { it.copy(id = Ids.newId()) },
         )
-        packs.value = packs.value + (newId to Entry(copy, 1, null, null))
+        packs.value = packs.value + (newId to Entry(copy, 1, null, null, whatsAppIdentifier))
         return newId
     }
 

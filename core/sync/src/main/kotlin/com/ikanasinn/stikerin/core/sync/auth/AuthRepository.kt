@@ -53,8 +53,15 @@ class AppAuthRepository(
     private val config: SyncConfig,
     private val store: AuthStateStore,
 ) : AuthRepository {
-    private val mutex = Mutex()
+    /** One token refresh at a time (a refresh may rotate the refresh token). */
+    private val refreshMutex = Mutex()
+
+    /** Guards [state] and [generation]; held only for quick reads and saves, never across a network call. */
+    private val lock = Any()
     private var state: AuthState? = store.read()?.let(::deserialize)?.takeIf { it.isAuthorized }
+
+    /** Bumped on every sign-in and sign-out, so a refresh that finishes afterwards saves nothing. */
+    private var generation = 0L
 
     private val _account = MutableStateFlow(state?.let(::accountOf))
     override val account: StateFlow<Account?> = _account.asStateFlow()
@@ -91,12 +98,15 @@ class AppAuthRepository(
         } finally {
             service.dispose()
         }
-        mutex.withLock { save(authState) }
+        synchronized(lock) {
+            generation++
+            save(authState)
+        }
         return true
     }
 
-    override suspend fun accessToken(forceRefresh: Boolean): String = mutex.withLock {
-        val authState = state ?: throw SignedOutException()
+    override suspend fun accessToken(forceRefresh: Boolean): String = refreshMutex.withLock {
+        val (authState, startedIn) = synchronized(lock) { (state ?: throw SignedOutException()) to generation }
         if (forceRefresh) authState.needsTokenRefresh = true
         val service = AuthorizationService(context)
         try {
@@ -109,18 +119,28 @@ class AppAuthRepository(
                     }
                 }
             }
-            // A refresh may have rotated the refresh token.
-            save(authState)
+            synchronized(lock) {
+                // Signed out (or in again) while refreshing: this token belongs to nobody now.
+                if (generation != startedIn) throw SignedOutException()
+                // A refresh may have rotated the refresh token.
+                save(authState)
+            }
             token
         } catch (e: SignedOutException) {
-            save(null)
+            synchronized(lock) { if (generation == startedIn) save(null) }
             throw e
         } finally {
             service.dispose()
         }
     }
 
-    override suspend fun signOut() = mutex.withLock { save(null) }
+    /** Immediate, even while a token refresh is waiting for the network. */
+    override suspend fun signOut() {
+        synchronized(lock) {
+            generation++
+            save(null)
+        }
+    }
 
     private fun save(authState: AuthState?) {
         state = authState

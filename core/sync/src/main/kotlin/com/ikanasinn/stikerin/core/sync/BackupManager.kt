@@ -95,13 +95,8 @@ class DefaultBackupManager(
 
     override suspend fun completeSignIn(result: Intent?): Boolean {
         if (!auth.completeSignIn(result)) return false
-        val subject = auth.account.value?.subject
-        if (status.accountSubject() != subject) {
-            // Another account: everything on this phone is new to it.
-            store.resetSyncState()
-            status.clear()
-            status.setAccountSubject(subject)
-        }
+        // The sync itself checks the account first (see SyncRunner) and forgets the old server
+        // if it is another one, so no sync can start with the previous account's state.
         scheduler.syncNow()
         return true
     }
@@ -117,7 +112,13 @@ class DefaultBackupManager(
 
     override suspend fun deleteBackup() {
         scheduler.cancelAll()
-        api.deleteAccount()
+        try {
+            api.deleteAccount()
+        } catch (e: Exception) {
+            // Still signed in: keep syncing as before.
+            scheduler.schedulePeriodic()
+            throw e
+        }
         store.resetSyncState()
         status.clear()
         auth.signOut()

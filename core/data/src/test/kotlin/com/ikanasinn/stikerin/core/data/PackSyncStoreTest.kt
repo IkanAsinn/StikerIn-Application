@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import com.ikanasinn.stikerin.core.data.repository.AddStickerResult
 import com.ikanasinn.stikerin.core.data.sync.BackupPack
 import com.ikanasinn.stikerin.core.data.sync.BackupSticker
+import com.ikanasinn.stikerin.core.data.sync.LocalChangedException
 import com.ikanasinn.stikerin.core.data.sync.RemoteFile
 import com.ikanasinn.stikerin.core.data.sync.RestoreException
 import com.ikanasinn.stikerin.core.model.Ids
@@ -80,7 +81,7 @@ class PackSyncStoreTest : RepositoryTestBase() {
             stickers = listOf(sticker("22222222-2222-2222-2222-222222222222", source.path)),
         )
 
-        syncStore.applyRemote(remote, remoteVersion = 7, remoteFiles = mapOf(source.path to RemoteFile("f1", "aa")))
+        syncStore.applyRemote(remote, remoteVersion = 7, remoteFiles = mapOf(source.path to RemoteFile("f1", "aa")), expectedVersion = null)
 
         val restored = packs.observePack(remote.id).first()!!
         assertThat(restored.pack.name).isEqualTo("Dari server")
@@ -108,6 +109,7 @@ class PackSyncStoreTest : RepositoryTestBase() {
             local.pack.copy(name = "Baru", trayPath = null, stickers = local.pack.stickers.take(1)),
             remoteVersion = 3,
             remoteFiles = emptyMap(),
+            expectedVersion = oldVersion,
         )
 
         val restored = packs.observePack(pack.id).first()!!
@@ -131,7 +133,7 @@ class PackSyncStoreTest : RepositoryTestBase() {
             stickers = listOf(sticker("44444444-4444-4444-4444-444444444444", "/does/not/exist.png")),
         )
 
-        val error = runCatching { syncStore.applyRemote(remote, 1, emptyMap()) }.exceptionOrNull()
+        val error = runCatching { syncStore.applyRemote(remote, 1, emptyMap(), expectedVersion = null) }.exceptionOrNull()
 
         assertThat(error).isInstanceOf(RestoreException::class.java)
 
@@ -199,7 +201,7 @@ class PackSyncStoreTest : RepositoryTestBase() {
             stickers = listOf(sticker("0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", source.path)),
         )
 
-        syncStore.applyRemote(remote, remoteVersion = 2, remoteFiles = emptyMap())
+        syncStore.applyRemote(remote, remoteVersion = 2, remoteFiles = emptyMap(), expectedVersion = 1)
 
         val restored = packs.getPackByWhatsAppIdBlocking("lama")!!
         assertThat(restored.pack.id).isEqualTo(pack.id)
@@ -220,6 +222,162 @@ class PackSyncStoreTest : RepositoryTestBase() {
         val copiedSticker = db.stickerDao().getForPack(copyId).single()
         assertThat(Ids.isUuidV7(copiedSticker.id)).isTrue()
         assertThat(copiedSticker.id).isNotEqualTo(stickerId)
+    }
+
+    @Test
+    fun applyRemote_afterALocalEdit_changesNothing() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        val stickerId = addSticker(pack.id)
+        val local = syncStore.readPack(pack.id)!!
+        // The user adds a sticker while the server's copy downloads.
+        val added = addSticker(pack.id)
+
+        val error = runCatching {
+            syncStore.applyRemote(
+                local.pack.copy(name = "Dari server"),
+                remoteVersion = 5,
+                remoteFiles = emptyMap(),
+                expectedVersion = local.state.version,
+            )
+        }.exceptionOrNull()
+
+        assertThat(error).isInstanceOf(LocalChangedException::class.java)
+        val now = packs.observePack(pack.id).first()!!
+        assertThat(now.pack.name).isEqualTo("Kucing")
+        assertThat(now.stickers.map { it.id }).containsExactly(stickerId, added).inOrder()
+        assertThat(syncStore.syncStates().single().remoteVersion).isNull()
+    }
+
+    @Test
+    fun applyRemote_afterALocalDelete_doesNotBringThePackBack() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        addSticker(pack.id)
+        syncStore.markSynced(pack.id, localVersion = 2, remoteVersion = 1)
+        val read = syncStore.readPack(pack.id)!!
+        // What the sync downloaded: copies outside the pack, like the staging directory.
+        val download = tempFolder.newFolder("download")
+        val local = read.copy(
+            pack = read.pack.copy(
+                trayPath = null,
+                stickers = read.pack.stickers.map { sticker ->
+                    val source = sticker.source as StickerSource.Image
+                    val copy = File(download, sticker.id).also { File(source.path).copyTo(it) }
+                    sticker.copy(source = StickerSource.Image(copy.path))
+                },
+            ),
+        )
+        packs.deletePack(pack.id)
+
+        val error = runCatching {
+            syncStore.applyRemote(local.pack, remoteVersion = 2, remoteFiles = emptyMap(), expectedVersion = local.state.version)
+        }.exceptionOrNull()
+        assertThat(error).isInstanceOf(LocalChangedException::class.java)
+
+        // Also when the sync saw no pack at all: the deletion is still waiting to be sent.
+        val again = runCatching {
+            syncStore.applyRemote(local.pack, remoteVersion = 2, remoteFiles = emptyMap(), expectedVersion = null)
+        }.exceptionOrNull()
+        assertThat(again).isInstanceOf(LocalChangedException::class.java)
+        assertThat(packs.observePack(pack.id).first()).isNull()
+        assertThat(syncStore.deletedPackIds()).containsExactly(pack.id)
+    }
+
+    @Test
+    fun deleteLocal_afterALocalEdit_keepsThePack() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        val seen = syncStore.syncStates().single().version
+        packs.updatePackInfo(pack.id, "Kucing 2", "Ana")
+
+        assertThat(runCatching { syncStore.deleteLocal(pack.id, seen) }.exceptionOrNull())
+            .isInstanceOf(LocalChangedException::class.java)
+        assertThat(packs.observePack(pack.id).first()).isNotNull()
+
+        syncStore.deleteLocal(pack.id, syncStore.syncStates().single().version)
+        assertThat(packs.observePack(pack.id).first()).isNull()
+    }
+
+    @Test
+    fun markSynced_ofAPackDeletedDuringItsFirstUpload_marksItForDeletionOnTheServer() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        // Never on the server yet, so deleting it records nothing...
+        packs.deletePack(pack.id)
+        assertThat(syncStore.deletedPackIds()).isEmpty()
+
+        // ...until the upload that was in flight comes back.
+        syncStore.markSynced(pack.id, localVersion = 1, remoteVersion = 1)
+
+        assertThat(syncStore.deletedPackIds()).containsExactly(pack.id)
+    }
+
+    @Test
+    fun replaceWithCopy_keepsNameAndWhatsAppIdentifier_andRemovesTheOriginal() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        addSticker(pack.id)
+        syncStore.markSynced(pack.id, localVersion = 2, remoteVersion = 4)
+        val version = syncStore.syncStates().single().version
+
+        val copyId = syncStore.replaceWithCopy(pack.id, version)
+
+        assertThat(db.packDao().get(pack.id)).isNull()
+        assertThat(syncStore.deletedPackIds()).isEmpty()
+        val copy = db.packDao().get(copyId)!!
+        assertThat(copy.name).isEqualTo("Kucing")
+        assertThat(copy.whatsappIdentifier).isEqualTo(pack.id)
+        assertThat(copy.remoteVersion).isNull()
+        assertThat(packs.getPackByWhatsAppIdBlocking(pack.id)!!.pack.id).isEqualTo(copyId)
+        assertThat(packs.getPackByWhatsAppIdBlocking(pack.id)!!.stickers).hasSize(1)
+        assertThat(fileStore.packDir(pack.id).exists()).isFalse()
+    }
+
+    @Test
+    fun replaceWithCopy_ofAMigratedPack_keepsItsOriginalWhatsAppIdentifier() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        db.packDao().update(db.packDao().get(pack.id)!!.copy(whatsappIdentifier = "lama"))
+
+        val copyId = syncStore.replaceWithCopy(pack.id, expectedVersion = 1)
+
+        assertThat(db.packDao().get(copyId)!!.whatsappIdentifier).isEqualTo("lama")
+    }
+
+    @Test
+    fun replaceWithCopy_afterALocalEdit_changesNothing() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        packs.updatePackInfo(pack.id, "Kucing 2", "Ana")
+
+        assertThat(runCatching { syncStore.replaceWithCopy(pack.id, expectedVersion = 1) }.exceptionOrNull())
+            .isInstanceOf(LocalChangedException::class.java)
+        assertThat(db.packDao().getAll().map { it.id }).containsExactly(pack.id)
+    }
+
+    @Test
+    fun applyRemote_keepsTheTrayFollowingItsSticker_whenTheTrayIsUnchanged() = runTest(dispatcher) {
+        val pack = packs.createPack("Kucing", "Ana")
+        val stickerId = addSticker(pack.id)
+        packs.setTrayIconFromSticker(pack.id, stickerId)
+        val local = syncStore.readPack(pack.id)!!
+        val trayPath = local.pack.trayPath!!
+        syncStore.rememberRemoteFile(trayPath, RemoteFile("tray-1", "aa"))
+        assertThat(db.packDao().get(pack.id)!!.trayStickerId).isEqualTo(stickerId)
+
+        // The same tray file comes back from the server.
+        syncStore.applyRemote(
+            local.pack.copy(name = "Kucing 2"),
+            remoteVersion = 2,
+            remoteFiles = mapOf(trayPath to RemoteFile("tray-1", "aa")),
+            expectedVersion = local.state.version,
+        )
+        assertThat(db.packDao().get(pack.id)!!.trayStickerId).isEqualTo(stickerId)
+
+        // Another tray (changed on another phone): it no longer follows the sticker.
+        val again = syncStore.readPack(pack.id)!!
+        val otherTray = png(File(tempFolder.newFolder("download"), "t"), Color.GREEN)
+        syncStore.applyRemote(
+            again.pack.copy(trayPath = otherTray.path),
+            remoteVersion = 3,
+            remoteFiles = mapOf(otherTray.path to RemoteFile("tray-2", "bb")),
+            expectedVersion = again.state.version,
+        )
+        assertThat(db.packDao().get(pack.id)!!.trayStickerId).isNull()
     }
 
     private suspend fun addSticker(packId: String): String =

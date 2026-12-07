@@ -19,7 +19,8 @@ class StikerinApp : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
-    @Inject lateinit var backup: BackupManager
+    /** Lazy: creating it reads and decrypts the stored sign-in, which must not run on the main thread. */
+    @Inject lateinit var backup: dagger.Lazy<BackupManager>
 
     @Inject lateinit var idMigration: LegacyIdMigration
 
@@ -34,10 +35,10 @@ class StikerinApp : Application(), Configuration.Provider {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
         crashLog.install(version.orEmpty())
         appScope.launch {
-            // Before the first backup sync: the server only takes UUIDv7 ids. A failed pack is
-            // tried again on the next start.
+            // Before any screen or backup sync touches a pack (both wait for it to finish). A
+            // pack that fails keeps its ids until the next start.
             runCatching { idMigration.run() }
-            backup.start(appScope)
+            backup.get().start(appScope)
         }
     }
 }

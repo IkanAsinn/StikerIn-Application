@@ -53,11 +53,11 @@ class SyncStatusStore(private val dataStore: DataStore<Preferences>) : SyncCurso
         dataStore.edit { prefs -> if (cursor == null) prefs.remove(CURSOR) else prefs[CURSOR] = cursor }
     }
 
-    /** The account the local sync state belongs to. */
-    suspend fun accountSubject(): String? = dataStore.data.first()[ACCOUNT]
+    /** The server's id of the account the local sync state belongs to. */
+    suspend fun accountId(): String? = dataStore.data.first()[ACCOUNT]
 
-    suspend fun setAccountSubject(subject: String?) {
-        dataStore.edit { prefs -> if (subject == null) prefs.remove(ACCOUNT) else prefs[ACCOUNT] = subject }
+    suspend fun setAccountId(userId: String?) {
+        dataStore.edit { prefs -> if (userId == null) prefs.remove(ACCOUNT) else prefs[ACCOUNT] = userId }
     }
 
     suspend fun recordSuccess(at: Long, error: SyncError?) {
@@ -85,7 +85,7 @@ class SyncStatusStore(private val dataStore: DataStore<Preferences>) : SyncCurso
 
     private companion object {
         val CURSOR = stringPreferencesKey("cursor")
-        val ACCOUNT = stringPreferencesKey("account_subject")
+        val ACCOUNT = stringPreferencesKey("account_id")
         val LAST_SUCCESS = longPreferencesKey("last_success_at")
         val LAST_ERROR = stringPreferencesKey("last_error")
         val USED_BYTES = longPreferencesKey("used_bytes")
