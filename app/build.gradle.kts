@@ -12,6 +12,18 @@ android {
         applicationId = "com.ikanasinn.stikerin"
         versionCode = 10
         versionName = "1.0.4"
+
+        // Optional backup (see README): the Authentik provider, its public client and the API.
+        // gradle.properties has example values; a build with them shows the backup as not set up.
+        buildConfigField("String", "BACKUP_AUTH_ISSUER", backupSetting("stikerin.backup.authIssuer"))
+        buildConfigField("String", "BACKUP_AUTH_CLIENT_ID", backupSetting("stikerin.backup.authClientId"))
+        buildConfigField("String", "BACKUP_API_URL", backupSetting("stikerin.backup.apiUrl"))
+        // AppAuth's redirect activity listens on <applicationId>:/oauth2redirect.
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.ikanasinn.stikerin"
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     // Release signing comes from the environment (GitHub Secrets in CI); the keystore is never
@@ -49,6 +61,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:webp"))
     implementation(project(":core:whatsapp"))
+    implementation(project(":core:sync"))
     implementation(project(":core:segmentation"))
     implementation(project(":feature:editor"))
     implementation(project(":feature:home"))
@@ -61,4 +74,12 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.hilt.work)
+}
+
+/** A quoted string for buildConfigField, from a Gradle property (gradle.properties, -P or ORG_GRADLE_PROJECT_*). */
+fun backupSetting(name: String): String {
+    val value = providers.gradleProperty(name).orNull.orEmpty()
+    return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 }
