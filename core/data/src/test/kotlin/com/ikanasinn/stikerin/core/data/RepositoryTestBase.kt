@@ -19,6 +19,7 @@ import com.ikanasinn.stikerin.core.fonts.TypefaceResolver
 import com.ikanasinn.stikerin.core.data.repository.Clock
 import com.ikanasinn.stikerin.core.data.repository.OfflinePackRepository
 import com.ikanasinn.stikerin.core.data.repository.OfflineStickerRepository
+import com.ikanasinn.stikerin.core.data.sync.OfflinePackSyncStore
 import com.ikanasinn.stikerin.core.database.RoomTransactionRunner
 import com.ikanasinn.stikerin.core.database.StikerinDatabase
 import com.ikanasinn.stikerin.core.webp.FitResult
@@ -128,6 +129,7 @@ abstract class RepositoryTestBase {
     protected val animated = AnimatedStickerRenderer(renderer, { frameSource }, animatedEncoder)
     protected lateinit var packs: OfflinePackRepository
     protected lateinit var stickers: OfflineStickerRepository
+    protected lateinit var syncStore: OfflinePackSyncStore
 
     @Before
     fun setUpRepositories() {
@@ -137,10 +139,14 @@ abstract class RepositoryTestBase {
             .build()
         fileStore = FileStore(tempFolder.newFolder("packs"))
         packs = OfflinePackRepository(
-            db.packDao(), db.stickerDao(), fileStore, trayMaker, renderer, animated, RoomTransactionRunner(db), io, clock,
+            db.packDao(), db.stickerDao(), db.syncDao(), fileStore, trayMaker, renderer, animated, RoomTransactionRunner(db), io, clock,
         )
         stickers = OfflineStickerRepository(
             db.packDao(), db.stickerDao(), fileStore, encoder, trayMaker, renderer, animated, RoomTransactionRunner(db), io, clock,
+        )
+        syncStore = OfflinePackSyncStore(
+            db.packDao(), db.stickerDao(), db.syncDao(), fileStore, encoder, trayMaker, renderer, animated,
+            RoomTransactionRunner(db), io, clock,
         )
     }
 

@@ -36,6 +36,34 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate2To3_keepsPacksAsNeverSyncedWithTheirOwnWhatsAppIdAndAddsSyncTables() {
+        helper.createDatabase(DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO packs (id, name, author, is_animated, tray_icon_path, version, created_at, updated_at, tray_sticker_id) " +
+                    "VALUES ('p1', 'Kucing', 'Ana', 0, NULL, 5, 1, 2, NULL)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB, 3, true).use { db ->
+            db.query("SELECT version, synced_version, remote_version, whatsapp_identifier FROM packs WHERE id = 'p1'").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getInt(0)).isEqualTo(5)
+                assertThat(c.isNull(1)).isTrue()
+                assertThat(c.isNull(2)).isTrue()
+                assertThat(c.isNull(3)).isTrue()
+            }
+            db.query("SELECT COUNT(*) FROM sync_files").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getInt(0)).isEqualTo(0)
+            }
+            db.query("SELECT COUNT(*) FROM sync_deleted_packs").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getInt(0)).isEqualTo(0)
+            }
+        }
+    }
+
     private companion object {
         const val DB = "migration-test"
     }

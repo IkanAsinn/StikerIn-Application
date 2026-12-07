@@ -1,7 +1,7 @@
 package com.ikanasinn.stikerin.core.data.file
 
+import com.ikanasinn.stikerin.core.model.Ids
 import java.io.File
-import java.util.UUID
 
 /**
  * Owns the on-disk layout: `filesDir/packs/<packId>/`.
@@ -51,7 +51,7 @@ class FileStore(private val rootDir: File) {
         File(packDir(packId), "tray${revision.suffix()}.png")
 
     /** A fresh suffix for a replacement file. */
-    fun newRevision(): String = UUID.randomUUID().toString().replace("-", "").take(12)
+    fun newRevision(): String = Ids.newShortKey()
 
     /** Deletes [path] if it is a file inside [packId]'s directory; null or foreign paths are ignored. */
     fun deleteInPack(packId: String, path: String?) {
@@ -72,9 +72,24 @@ class FileStore(private val rootDir: File) {
         }
     }
 
+    /** Copies [source] to [target] via a temp file + rename, without loading it into memory. */
+    fun copyAtomically(source: File, target: File) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        source.inputStream().use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+        if (!tmp.renameTo(target)) {
+            target.delete()
+            check(tmp.renameTo(target)) { "Cannot write ${target.name}" }
+        }
+    }
+
     fun deletePack(packId: String) {
         packDir(packId).deleteRecursively()
     }
+
+    /** Names of the pack directories on disk (each one is a pack id). */
+    fun packDirNames(): List<String> =
+        rootDir.listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty()
 
     fun deleteSticker(packId: String, stickerId: String) {
         stickerSourceFile(packId, stickerId).delete()

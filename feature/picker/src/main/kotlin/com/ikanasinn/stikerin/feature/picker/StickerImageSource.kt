@@ -17,9 +17,9 @@ import dagger.hilt.components.SingletonComponent
 import com.ikanasinn.stikerin.core.media.FrameSource
 import com.ikanasinn.stikerin.core.media.GifFrameSource
 import com.ikanasinn.stikerin.core.media.VideoFrameSource
+import com.ikanasinn.stikerin.core.model.Ids
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.max
 
@@ -66,7 +66,7 @@ class AndroidStickerImageSource @Inject constructor(
         val dir = File(context.cacheDir, "picked")
         sweepStale(dir)
         // A new name per pick: a failed or racing pick never touches the file of another one.
-        val file = File(dir, "${UUID.randomUUID()}.${if (isGif) "gif" else "video"}")
+        val file = File(dir, "${Ids.newId()}.${if (isGif) "gif" else "video"}")
         var keep = false
         try {
             copyLimited(uri, file, if (isGif) GifFrameSource.MAX_BYTES else MAX_VIDEO_BYTES)

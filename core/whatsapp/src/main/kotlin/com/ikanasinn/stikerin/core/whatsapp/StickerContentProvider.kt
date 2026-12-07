@@ -64,8 +64,8 @@ class StickerContentProvider : ContentProvider() {
     ): Cursor = when (matcher.match(uri)) {
         METADATA_CODE -> packCursor(uri, repository.getPacksBlocking())
         METADATA_SINGLE_CODE ->
-            packCursor(uri, listOfNotNull(uri.lastPathSegment?.let(repository::getPackBlocking)))
-        STICKERS_CODE -> stickerCursor(uri, uri.lastPathSegment?.let(repository::getPackBlocking))
+            packCursor(uri, listOfNotNull(uri.lastPathSegment?.let(repository::getPackByWhatsAppIdBlocking)))
+        STICKERS_CODE -> stickerCursor(uri, uri.lastPathSegment?.let(repository::getPackByWhatsAppIdBlocking))
         else -> throw IllegalArgumentException("Unknown URI: $uri")
     }
 
@@ -73,9 +73,9 @@ class StickerContentProvider : ContentProvider() {
         if (matcher.match(uri) != ASSET_CODE) return null
         val segments = uri.pathSegments
         require(segments.size == 3) { "path segments should be 3, uri is: $uri" }
-        val packId = segments[1]
+        val identifier = segments[1]
         val fileName = segments[2]
-        val pack = repository.getPackBlocking(packId) ?: return null
+        val pack = repository.getPackByWhatsAppIdBlocking(identifier) ?: return null
         val file = resolveFile(pack, fileName) ?: return null
         val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         return AssetFileDescriptor(pfd, 0, file.length())
@@ -123,7 +123,7 @@ class StickerContentProvider : ContentProvider() {
             // The tray file name changes when the tray is regenerated (see FileStore).
             val trayName = pack.trayIconPath?.let { File(it).name } ?: FileStore.TRAY_FILE_NAME
             cursor.newRow()
-                .add(pack.id)
+                .add(pack.whatsAppId)
                 .add(pack.name)
                 .add(pack.author)
                 .add(trayName)

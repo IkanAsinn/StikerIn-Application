@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import androidx.core.content.res.ResourcesCompat
+import com.ikanasinn.stikerin.core.model.Ids
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +20,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** Maps a font id to a typeface. Unknown or missing fonts resolve to the default font. */
@@ -47,7 +47,19 @@ interface FontRepository : TypefaceResolver {
 
     /** Copies a .ttf/.otf into app storage; it appears under [FontCategory.Mine]. */
     suspend fun import(uri: Uri): ImportFontResult
+
+    /** An imported font's name and file, for the backup; null for other fonts and unknown ids. */
+    fun importedFont(fontId: String): ImportedFont?
+
+    /**
+     * Restores an imported font from the backup under its original [fontId], so stickers that use
+     * it render with it. Returns false when [bytes] are not a usable font.
+     */
+    suspend fun restoreImported(fontId: String, name: String, bytes: ByteArray): Boolean
 }
+
+/** An imported font file (see [FontRepository.importedFont]). */
+class ImportedFont(val name: String, val file: File)
 
 /** Fetches Google Fonts files (the real one goes through Google Play services). */
 interface GoogleFontsProvider {
@@ -140,10 +152,34 @@ class LocalFontRepository(
         importBytes(displayName, bytes)
     }
 
+    override fun importedFont(fontId: String): ImportedFont? {
+        val entry = stored.firstOrNull { it.id == fontId && it.origin == FontOrigin.Imported } ?: return null
+        val file = File(rootDir, entry.file)
+        return if (file.isFile) ImportedFont(entry.name, file) else null
+    }
+
+    override suspend fun restoreImported(fontId: String, name: String, bytes: ByteArray): Boolean = withContext(io) {
+        val key = FontIds.importedKey(fontId) ?: return@withContext false
+        if (stored.any { it.id == fontId }) return@withContext true
+        if (bytes.size > FontFiles.MAX_BYTES || !FontFiles.looksLikeFont(bytes)) return@withContext false
+        val entry = StoredFont(
+            id = fontId,
+            name = name.trim().take(MAX_RESTORED_NAME).ifEmpty { DEFAULT_IMPORT_NAME },
+            category = FontCategory.Mine,
+            origin = FontOrigin.Imported,
+            file = "user_$key.${FontFiles.extension(bytes)}",
+        )
+        try {
+            store(entry, bytes) != null
+        } catch (e: IOException) {
+            false
+        }
+    }
+
     /** The part of [import] after reading the file; separate for tests. */
     internal suspend fun importBytes(fileName: String?, bytes: ByteArray): ImportFontResult = withContext(io) {
         if (bytes.size > FontFiles.MAX_BYTES || !FontFiles.looksLikeFont(bytes)) return@withContext ImportFontResult.Invalid
-        val key = UUID.randomUUID().toString().replace("-", "").take(12)
+        val key = Ids.newShortKey()
         val entry = StoredFont(
             id = FontIds.imported(key),
             name = FontFiles.displayName(fileName, fallback = DEFAULT_IMPORT_NAME),
@@ -244,6 +280,7 @@ class LocalFontRepository(
     private companion object {
         const val INDEX_FILE = "index.json"
         const val DEFAULT_IMPORT_NAME = "Font"
+        const val MAX_RESTORED_NAME = 40
         val JSON = Json { ignoreUnknownKeys = true }
     }
 }

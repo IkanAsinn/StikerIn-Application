@@ -22,6 +22,7 @@ import com.ikanasinn.stikerin.core.fonts.FontCategory
 import com.ikanasinn.stikerin.core.fonts.FontOrigin
 import com.ikanasinn.stikerin.core.fonts.FontRepository
 import com.ikanasinn.stikerin.core.fonts.ImportFontResult
+import com.ikanasinn.stikerin.core.model.Ids
 import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.model.QualityEffect
 import com.ikanasinn.stikerin.core.model.Shadow
@@ -57,7 +58,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.max
 
@@ -1041,7 +1041,7 @@ class EditorViewModel @Inject constructor(
 
     fun dismissError() = _uiState.update { it.copy(error = null) }
 
-    private fun newId(): String = UUID.randomUUID().toString()
+    private fun newId(): String = Ids.newId()
 
     companion object {
         const val STICKER_ID_ARG = "stickerId"

@@ -1,5 +1,8 @@
 package com.ikanasinn.stikerin.feature.settings
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +46,25 @@ fun SettingsScreen(
 ) {
     val stored by viewModel.authorName.collectAsStateWithLifecycle()
     val crashReport by viewModel.crashReport.collectAsStateWithLifecycle()
+    val backupState by viewModel.backupState.collectAsStateWithLifecycle()
+    val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val signInLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        viewModel.onSignInResult(it.data)
+    }
+    val messages = backupMessages()
+    LaunchedEffect(viewModel) {
+        viewModel.eventFlow.collect { event ->
+            when (event) {
+                is SettingsEvent.LaunchSignIn -> try {
+                    signInLauncher.launch(event.intent)
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.onSignInResult(null)
+                }
+                is SettingsEvent.Message -> snackbar.showSnackbar(messages.getValue(event.message))
+            }
+        }
+    }
     @Suppress("DEPRECATION") // setText(AnnotatedString) is the simple synchronous API.
     val clipboard = LocalClipboardManager.current
     var author by rememberSaveable { mutableStateOf<String?>(null) }
@@ -56,6 +80,7 @@ fun SettingsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { StikerinTopBar(title = stringResource(R.string.settings_title), onNavClick = onBack) },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -78,6 +103,18 @@ fun SettingsScreen(
                     enabled = !author.isNullOrBlank() && !saved,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            backupState?.let { state ->
+                Section(stringResource(R.string.backup_section)) {
+                    BackupContent(
+                        state = state,
+                        busy = backupBusy,
+                        onSignIn = viewModel::signIn,
+                        onSyncNow = viewModel::syncNow,
+                        onSignOut = viewModel::signOut,
+                        onDeleteBackup = viewModel::deleteBackup,
+                    )
+                }
             }
             crashReport?.let { report ->
                 Section(stringResource(R.string.settings_crash_section)) {
@@ -128,5 +165,13 @@ private fun Section(title: String, content: @Composable () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun backupMessages(): Map<BackupMessage, String> = mapOf(
+    BackupMessage.SignInFailed to stringResource(R.string.backup_msg_sign_in_failed),
+    BackupMessage.SignedOut to stringResource(R.string.backup_msg_signed_out),
+    BackupMessage.BackupDeleted to stringResource(R.string.backup_msg_deleted),
+    BackupMessage.DeleteFailed to stringResource(R.string.backup_msg_delete_failed),
+)
 
 private const val CRASH_PREVIEW_LINES = 6

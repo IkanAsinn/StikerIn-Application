@@ -14,15 +14,15 @@ import java.io.File
 /** Reading a sticker's editable parts (source, masks, layer images) and rendering them. */
 internal object StickerBitmaps {
     fun loadSource(fileStore: FileStore, packId: String, stickerId: String): Bitmap? =
-        decode(fileStore.stickerSourceFile(packId, stickerId))
+        decodeFile(fileStore.stickerSourceFile(packId, stickerId))
 
     fun loadMask(maskPath: String?): AlphaMask? =
-        maskPath?.let { decode(File(it)) }?.let(MaskBitmaps::fromBitmap)
+        maskPath?.let { decodeFile(File(it)) }?.let(MaskBitmaps::fromBitmap)
 
     /** Images of the sticker's image layers, by layer id; layers whose file is missing are left out. */
     fun loadLayerImages(layers: List<Layer>): Map<String, LayerImage> =
         layers.filterIsInstance<Layer.Image>().mapNotNull { layer ->
-            val bitmap = decode(File(layer.path)) ?: return@mapNotNull null
+            val bitmap = decodeFile(File(layer.path)) ?: return@mapNotNull null
             val mask = loadMask(layer.maskPath)?.takeIf { it.width == bitmap.width && it.height == bitmap.height }
             layer.id to LayerImage(bitmap, mask)
         }.toMap()
@@ -37,7 +37,10 @@ internal object StickerBitmaps {
         effect: QualityEffect?,
     ): Bitmap = renderer.renderSticker(source, mask, layers, images, effect)
 
-    private fun decode(file: File): Bitmap? {
+    /** Decodes an image file; null when it is missing or not an image. */
+    fun decode(file: File): Bitmap? = decodeFile(file)
+
+    private fun decodeFile(file: File): Bitmap? {
         if (!file.isFile) return null
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
         return BitmapFactory.decodeFile(file.path, options)

@@ -2,6 +2,7 @@ package com.ikanasinn.stikerin.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.ikanasinn.stikerin.core.database.entity.StickerEntity
@@ -25,6 +26,10 @@ interface StickerDao {
 
     @Insert
     suspend fun insert(sticker: StickerEntity)
+
+    /** For restoring a sticker from the backup: inserts it, or replaces the row with the same id. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(sticker: StickerEntity)
 
     @Query("UPDATE stickers SET emojis_json = :emojisJson WHERE id = :id")
     suspend fun updateEmojis(id: String, emojisJson: String)

@@ -77,7 +77,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val packs = packRepository.observePacks().first()
             addedPackIds.value = withContext(io) {
-                packs.map { it.pack.id }.filter { whatsApp.isPackAdded(it) }.toSet()
+                packs.filter { whatsApp.isPackAdded(it.pack.whatsAppId) }.map { it.pack.id }.toSet()
             }
         }
     }

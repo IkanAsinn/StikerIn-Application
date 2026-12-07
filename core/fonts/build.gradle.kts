@@ -11,6 +11,7 @@ android {
 dependencies {
     // Inter, the UI font, doubles as the default sticker font.
     implementation(project(":core:designsystem"))
+    implementation(project(":core:model"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)

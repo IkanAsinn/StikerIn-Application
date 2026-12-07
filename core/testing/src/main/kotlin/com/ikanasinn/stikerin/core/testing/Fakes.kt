@@ -17,6 +17,7 @@ import com.ikanasinn.stikerin.core.fonts.FontInfo
 import com.ikanasinn.stikerin.core.fonts.FontOrigin
 import com.ikanasinn.stikerin.core.fonts.FontRepository
 import com.ikanasinn.stikerin.core.fonts.ImportFontResult
+import com.ikanasinn.stikerin.core.fonts.ImportedFont
 import com.ikanasinn.stikerin.core.model.CropState
 import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.model.Sticker
@@ -81,7 +82,8 @@ class FakePackRepository(initial: List<PackWithStickers> = emptyList()) : PackRe
     }
 
     override fun getPacksBlocking(): List<PackWithStickers> = packs.value
-    override fun getPackBlocking(id: String): PackWithStickers? = packs.value.find { it.pack.id == id }
+    override fun getPackByWhatsAppIdBlocking(identifier: String): PackWithStickers? =
+        packs.value.find { it.pack.whatsAppId == identifier }
 
     fun edit(id: String, transform: (PackWithStickers) -> PackWithStickers) =
         packs.update { list -> list.map { if (it.pack.id == id) transform(it) else it } }
@@ -289,5 +291,16 @@ class FakeFontRepository(
         )
         if (result is ImportFontResult.Success) state.update { it + result.font }
         return result
+    }
+
+    /** Imported fonts by id, for the backup. */
+    val imported = mutableMapOf<String, ImportedFont>()
+    val restored = mutableMapOf<String, ByteArray>()
+
+    override fun importedFont(fontId: String): ImportedFont? = imported[fontId]
+
+    override suspend fun restoreImported(fontId: String, name: String, bytes: ByteArray): Boolean {
+        restored[fontId] = bytes
+        return true
     }
 }

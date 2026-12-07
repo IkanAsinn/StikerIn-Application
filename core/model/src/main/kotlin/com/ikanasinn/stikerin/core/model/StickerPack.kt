@@ -13,7 +13,12 @@ data class StickerPack(
     val trayIconPath: String?,
     /** Bumped on every change so WhatsApp reloads the pack. */
     val version: Int,
-)
+    /** Set only for packs whose WhatsApp identifier is not their [id]; see [whatsAppId]. */
+    val whatsAppIdentifier: String? = null,
+) {
+    /** The identifier WhatsApp knows this pack by. */
+    val whatsAppId: String get() = whatsAppIdentifier ?: id
+}
 
 /** A pack together with its stickers ordered by [Sticker.order]. */
 data class PackWithStickers(

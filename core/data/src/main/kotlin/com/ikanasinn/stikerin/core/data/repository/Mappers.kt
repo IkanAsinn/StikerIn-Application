@@ -23,6 +23,7 @@ internal fun PackEntity.toModel() = StickerPack(
     isAnimated = isAnimated,
     trayIconPath = trayIconPath,
     version = version,
+    whatsAppIdentifier = whatsappIdentifier,
 )
 
 internal fun StickerEntity.toModel() = Sticker(
