@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.ikanasinn.stikerin.core.database.entity.PackEntity
+import com.ikanasinn.stikerin.core.database.entity.PackSyncStateEntity
 import com.ikanasinn.stikerin.core.database.entity.PackWithStickersEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -26,8 +27,8 @@ interface PackDao {
     @Query("SELECT * FROM packs ORDER BY updated_at DESC")
     fun getAllBlocking(): List<PackEntity>
 
-    @Query("SELECT * FROM packs WHERE id = :id")
-    fun getBlocking(id: String): PackEntity?
+    @Query("SELECT * FROM packs WHERE COALESCE(whatsapp_identifier, id) = :identifier")
+    fun getByWhatsAppIdBlocking(identifier: String): PackEntity?
 
     @Insert
     suspend fun insert(pack: PackEntity)
@@ -40,6 +41,20 @@ interface PackDao {
 
     @Query("UPDATE packs SET version = version + 1, updated_at = :now WHERE id = :id")
     suspend fun bumpVersion(id: String, now: Long)
+
+    @Query("SELECT * FROM packs")
+    suspend fun getAll(): List<PackEntity>
+
+    /** Observes only what decides whether a sync is needed. */
+    @Query("SELECT id, version, synced_version, remote_version FROM packs")
+    fun observeSyncStates(): Flow<List<PackSyncStateEntity>>
+
+    /**
+     * Records a successful sync of [localVersion]. A pack changed meanwhile has a newer version
+     * and so stays "changed since the last sync".
+     */
+    @Query("UPDATE packs SET synced_version = :localVersion, remote_version = :remoteVersion WHERE id = :id")
+    suspend fun markSynced(id: String, localVersion: Int, remoteVersion: Int)
 
     /** Partial updates bump `version` in SQL so a concurrent write never rolls it back. */
     @Query(

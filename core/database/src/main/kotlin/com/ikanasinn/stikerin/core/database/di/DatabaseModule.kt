@@ -12,6 +12,7 @@ import com.ikanasinn.stikerin.core.database.StikerinDatabase
 import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
+import com.ikanasinn.stikerin.core.database.dao.SyncDao
 import javax.inject.Singleton
 
 @Module
@@ -27,6 +28,9 @@ object DatabaseModule {
 
     @Provides
     fun provideStickerDao(db: StikerinDatabase): StickerDao = db.stickerDao()
+
+    @Provides
+    fun provideSyncDao(db: StikerinDatabase): SyncDao = db.syncDao()
 
     @Provides
     fun provideTransactionRunner(db: StikerinDatabase): TransactionRunner = RoomTransactionRunner(db)
