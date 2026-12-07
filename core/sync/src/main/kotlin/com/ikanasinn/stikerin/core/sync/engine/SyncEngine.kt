@@ -1,0 +1,274 @@
+package com.ikanasinn.stikerin.core.sync.engine
+
+import com.ikanasinn.stikerin.core.data.sync.BackupPack
+import com.ikanasinn.stikerin.core.data.sync.PackSyncState
+import com.ikanasinn.stikerin.core.data.sync.PackSyncStore
+import com.ikanasinn.stikerin.core.data.sync.RemoteFile
+import com.ikanasinn.stikerin.core.data.sync.RestoreException
+import com.ikanasinn.stikerin.core.fonts.FontIds
+import com.ikanasinn.stikerin.core.fonts.FontRepository
+import com.ikanasinn.stikerin.core.model.Layer
+import com.ikanasinn.stikerin.core.model.StickerSource
+import com.ikanasinn.stikerin.core.sync.api.ApiException
+import com.ikanasinn.stikerin.core.sync.api.FileKinds
+import com.ikanasinn.stikerin.core.sync.api.PackDto
+import com.ikanasinn.stikerin.core.sync.api.SavePackDto
+import com.ikanasinn.stikerin.core.sync.api.StikerinApi
+import com.ikanasinn.stikerin.core.sync.api.UploadRequestDto
+import kotlinx.coroutines.CancellationException
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/** What one sync did. */
+data class SyncReport(
+    val uploaded: Int = 0,
+    val downloaded: Int = 0,
+    val deleted: Int = 0,
+    /** Packs kept twice because they changed on this phone and on the server. */
+    val conflicts: Int = 0,
+    /** Packs that could not be synced this time; the next sync tries them again. */
+    val failed: Int = 0,
+)
+
+/** Where the last pull stopped; null = never pulled. */
+interface SyncCursorStore {
+    suspend fun cursor(): String?
+    suspend fun setCursor(cursor: String?)
+}
+
+/**
+ * One backup sync: send deletions, pull what changed on the server, then push what changed on
+ * this phone. Files go up before the pack that points to them.
+ *
+ * Conflicts follow the API's rules: when a pack changed on both sides, the server copy keeps the
+ * pack and the phone's version is kept as a new pack named by [conflictName]. A pack deleted on
+ * another phone but changed here is kept as a new pack too.
+ *
+ * Network errors propagate (the worker retries later). A pack the API rejects is counted in
+ * [SyncReport.failed] and the others go on.
+ */
+class SyncEngine(
+    private val store: PackSyncStore,
+    private val api: StikerinApi,
+    private val fonts: FontRepository,
+    private val cursors: SyncCursorStore,
+    private val stagingDir: File,
+    private val conflictName: (String) -> String,
+) {
+    private var report = SyncReport()
+
+    suspend fun sync(): SyncReport {
+        report = SyncReport()
+        try {
+            pushDeletions()
+            pull()
+            push()
+        } finally {
+            stagingDir.deleteRecursively()
+        }
+        return report
+    }
+
+    private suspend fun pushDeletions() {
+        store.deletedPackIds().forEach { id ->
+            try {
+                api.deletePack(id)
+            } catch (e: ApiException.NotFound) {
+                // Already gone on the server.
+            }
+            store.forgetDeletedPack(id)
+            report = report.copy(deleted = report.deleted + 1)
+        }
+    }
+
+    private suspend fun pull() {
+        val changes = api.packsChangedSince(cursors.cursor())
+        var failures = 0
+        for (remote in changes.packs) {
+            val local = store.syncStates().firstOrNull { it.id == remote.id }
+            try {
+                applyPulled(remote, local)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RestoreException) {
+                failures++
+            } catch (e: ApiException) {
+                if (e is ApiException.Unauthorized || e is ApiException.Forbidden) throw e
+                failures++
+            }
+        }
+        report = report.copy(failed = report.failed + failures)
+        // A pack that failed is pulled again next time.
+        if (failures == 0) cursors.setCursor(changes.nextSince)
+    }
+
+    private suspend fun applyPulled(remote: PackDto, local: PackSyncState?) {
+        if (remote.utcDeletedDate != null) {
+            if (local == null) return
+            if (local.hasLocalChanges && local.remoteVersion != null) {
+                // Deleted elsewhere, edited here: keep this phone's version as a new pack.
+                keepLocalCopy(remote.id, sameName = true)
+            }
+            store.deleteLocal(remote.id)
+            report = report.copy(deleted = report.deleted + 1)
+            return
+        }
+        when {
+            local == null -> restore(remote)
+            local.remoteVersion == remote.version -> Unit
+            !local.hasLocalChanges -> restore(remote)
+            else -> {
+                keepLocalCopy(remote.id, sameName = false)
+                restore(remote)
+            }
+        }
+    }
+
+    private suspend fun push() {
+        for (state in store.syncStates().filter { it.hasLocalChanges }) {
+            try {
+                pushPack(state.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException.QuotaExceeded) {
+                // Nothing else fits either; the user sees it in the backup status.
+                throw e
+            } catch (e: ApiException.BadRequest) {
+                report = report.copy(failed = report.failed + 1)
+            } catch (e: RestoreException) {
+                report = report.copy(failed = report.failed + 1)
+            }
+        }
+    }
+
+    private suspend fun pushPack(id: String) {
+        val local = store.readPack(id) ?: return
+        val state = local.state
+        val body = toSaveDto(local.pack, state.remoteVersion)
+        val saved = try {
+            if (state.remoteVersion == null) api.createPack(body) else api.updatePack(body)
+        } catch (e: ApiException.Conflict) {
+            resolvePushConflict(local.pack)
+            return
+        } catch (e: ApiException.NotFound) {
+            // Deleted on another phone meanwhile: keep this phone's version as a new pack.
+            keepLocalCopy(id, sameName = true)
+            store.deleteLocal(id)
+            return
+        }
+        store.markSynced(id, state.version, saved.version)
+        report = report.copy(uploaded = report.uploaded + 1)
+    }
+
+    /** The server refused the save: the pack changed there, or its id is taken. */
+    private suspend fun resolvePushConflict(pack: BackupPack) {
+        val remote = try {
+            api.getPack(pack.id)
+        } catch (e: ApiException.NotFound) {
+            null
+        }
+        if (remote == null) {
+            // The id is taken (e.g. a pack of another account, or deleted on the server): a new id.
+            keepLocalCopy(pack.id, sameName = true)
+            store.deleteLocal(pack.id)
+            return
+        }
+        keepLocalCopy(pack.id, sameName = false)
+        restore(remote)
+    }
+
+    /** Copies the local pack under a new id, so the next push sends it as a new pack. */
+    private suspend fun keepLocalCopy(id: String, sameName: Boolean) {
+        val name = store.readPack(id)?.pack?.name ?: return
+        store.copyAsNewPack(id, if (sameName) name else conflictName(name))
+        report = report.copy(conflicts = report.conflicts + 1)
+    }
+
+    private suspend fun restore(remote: PackDto) {
+        stagingDir.mkdirs()
+        val files = mutableMapOf<String, String>()
+        val remoteFiles = mutableMapOf<String, RemoteFile>()
+        for (fileId in BackupMapper.fileIds(remote)) {
+            val download = api.downloadUrl(fileId)
+            val target = File(stagingDir, fileId.filter { it.isLetterOrDigit() || it == '-' })
+            api.download(download.downloadUrl, target)
+            files[fileId] = target.path
+            remoteFiles[target.path] = RemoteFile(fileId, download.file.sha256)
+        }
+        BackupMapper.fonts(remote).forEach { (fontId, ref) ->
+            val path = files[ref.fileId] ?: return@forEach
+            fonts.restoreImported(fontId, ref.name, File(path).readBytes())
+        }
+        BackupMapper.fontIds(remote).filter { FontIds.googleFamily(it) != null }.forEach { fonts.download(it) }
+        val pack = BackupMapper.toBackupPack(remote, files) ?: throw RestoreException("Pack ${remote.id} is missing files")
+        store.applyRemote(pack, remote.version, remoteFiles)
+        report = report.copy(downloaded = report.downloaded + 1)
+    }
+
+    /** Uploads every file of [pack] that the server does not have yet, then builds its body. */
+    private suspend fun toSaveDto(pack: BackupPack, baseVersion: Int?): SavePackDto {
+        val ids = mutableMapOf<String, String>()
+        suspend fun upload(path: String?, kind: String) {
+            if (path == null || path in ids) return
+            uploadFile(path, kind)?.let { ids[path] = it }
+        }
+        upload(pack.trayPath, FileKinds.TRAY)
+        val fontRefs = mutableMapOf<String, ImportedFontRef>()
+        for (sticker in pack.stickers) {
+            val sourcePath = when (val source = sticker.source) {
+                is StickerSource.Image -> source.path
+                is StickerSource.Animated -> source.path
+            }
+            upload(sourcePath, FileKinds.SOURCE)
+            upload(sticker.maskPath, FileKinds.MASK)
+            for (layer in sticker.layers) {
+                when (layer) {
+                    is Layer.Image -> {
+                        upload(layer.path, FileKinds.LAYER_IMAGE)
+                        upload(layer.maskPath, FileKinds.MASK)
+                    }
+                    is Layer.Text -> if (layer.fontId !in fontRefs) {
+                        val font = fonts.importedFont(layer.fontId) ?: continue
+                        val fileId = uploadFile(font.file.path, FileKinds.FONT) ?: continue
+                        fontRefs[layer.fontId] = ImportedFontRef(fileId, font.name)
+                    }
+                }
+            }
+        }
+        return BackupMapper.toSaveDto(pack, baseVersion, ids::get, fontRefs::get)
+    }
+
+    /** The server id of the file at [path], uploading it if needed; null when the file is missing. */
+    private suspend fun uploadFile(path: String, kind: String): String? {
+        store.remoteFile(path)?.let { return it.id }
+        val file = File(path)
+        if (!file.isFile) return null
+        val sha256 = sha256(file)
+        val upload = api.requestUpload(UploadRequestDto(kind, file.length(), sha256))
+        if (!upload.alreadyUploaded) {
+            val url = upload.uploadUrl ?: throw IOException("No upload URL")
+            api.upload(url, file)
+            api.confirm(upload.file.id)
+        }
+        store.rememberRemoteFile(path, RemoteFile(upload.file.id, sha256))
+        return upload.file.id
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        const val BUFFER_SIZE = 64 * 1024
+    }
+}

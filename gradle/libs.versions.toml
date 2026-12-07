@@ -20,6 +20,10 @@ coil = "3.6.3"
 emojiPicker = "1.7.0"
 reorderable = "3.1.0"
 media3 = "1.11.1"
+# Backup sync (checked 2026-12-07).
+appauth = "0.11.1"
+okhttp = "5.5.1"
+work = "2.12.0"
 mlkitSubjectSegmentation = "16.0.0-beta1"
 # ModuleInstallClient (on-demand ML Kit model download) lives in play-services-base.
 playServicesBase = "18.11.1"
@@ -37,6 +41,12 @@ androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-ru
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigation" }
 androidx-hilt-lifecycle-viewmodel-compose = { module = "androidx.hilt:hilt-lifecycle-viewmodel-compose", version.ref = "androidxHilt" }
+androidx-hilt-work = { module = "androidx.hilt:hilt-work", version.ref = "androidxHilt" }
+androidx-hilt-compiler = { module = "androidx.hilt:hilt-compiler", version.ref = "androidxHilt" }
+androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+appauth = { module = "net.openid:appauth", version.ref = "appauth" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-emoji2-emojipicker = { module = "androidx.emoji2:emoji2-emojipicker", version.ref = "emojiPicker" }
 
