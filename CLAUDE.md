@@ -53,7 +53,7 @@ stikerin/
 │   ├── fonts/                   # FontCatalog, Downloadable Fonts, impor font
 │   ├── media/                   # GifFrameSource, VideoFrameSource
 │   ├── webp/                    # StaticWebpEncoder, AnimatedWebpEncoder (JNI), SizeFitter
-│   ├── sync/                    # (fase backup) AppAuth, WorkManager, klien API
+│   ├── sync/                    # backup opsional: AppAuth, WorkManager, klien API
 │   └── whatsapp/                # StickerContentProvider, PackValidator, WhatsAppExporter
 └── feature/
     ├── home/                    # daftar pack
@@ -125,6 +125,8 @@ data class QualityEffect(
 ```
  
 File disimpan di `filesDir/packs/<packId>/`.
+
+Semua id (pack, stiker, layer) adalah UUIDv7 dari `Ids.newId()` di `core/model`, sama seperti server backup. Jangan pakai `UUID.randomUUID()`. Pack dari versi lama mendapat id baru saat start (`LegacyIdMigration`); id lamanya disimpan sebagai `whatsapp_identifier`, jadi selalu pakai `pack.whatsAppId` (bukan `pack.id`) untuk semua yang dikirim ke WhatsApp.
  
 ## Aturan format WhatsApp (wajib lolos PackValidator)
  
@@ -173,13 +175,17 @@ Setiap fase menghasilkan APK yang bisa saya coba di HP.
 5. **Fase 4 (v0.4) — Animasi:** GIF/video, trim, libwebp via NDK, SizeFitter ≤ 500 KB.
 6. **Fase 5 (v0.5) — Smart edge** dan penghalusan tepi.
 7. **Fase 6 (v1.0) — Backup dan rilis:** ekspor/impor .zip per pack, sync opsional (lihat di bawah), onboarding, rilis APK di GitHub Releases.
-## Backup (fase 6, jangan dikerjakan lebih awal)
- 
-- App tetap offline-first, login opsional.
-- Login: Authentik milik saya (OIDC), AppAuth-Android dengan authorization code + PKCE, public client, redirect `com.ikanasinn.stikerin:/oauth2redirect`. Token dienkripsi dengan Android Keystore.
-- API di repo terpisah `stikerin-api`: ASP.NET Core minimal API, JwtBearer (Authority = `https://<auth-domain>/application/o/stikerin/`), PostgreSQL + EF Core, file di SeaweedFS lewat S3 API (AWSSDK.S3) dengan presigned URL, di belakang `IFileStorage`. Kuota default 200 MB per user. Biaya harus Rp0, jadi tanpa layanan cloud berbayar.
-- Endpoint: `GET /api/me`, `GET /api/packs?since=`, `PUT /api/packs/{id}` (dengan `If-Match`, 409 kalau konflik), `DELETE /api/packs/{id}`, `POST /api/files/upload-url`, `POST /api/files/{id}/confirm`, `GET /api/files/{id}/download-url`.
-- Sync lewat WorkManager: upload file dulu (lewati yang sha256-nya sama), lalu metadata. Kalau konflik, versi lokal disimpan sebagai pack salinan "(konflik)".
+## Backup (fase 6)
+
+- App tetap offline-first, login opsional. Semua kode ada di `core/sync`; UI-nya di bagian Backup pada `feature/settings`.
+- Login: Authentik milik saya (OIDC), AppAuth-Android dengan authorization code + PKCE, public client, redirect `com.ikanasinn.stikerin:/oauth2redirect`, scope `openid profile offline_access stikerin-roles`. AuthState dienkripsi dengan kunci AES-GCM dari Android Keystore.
+- Konfigurasi lewat Gradle property `stikerin.backup.authIssuer`, `stikerin.backup.authClientId`, `stikerin.backup.apiUrl` (lihat README). Selama nilainya masih `example.com`, bagian Backup menampilkan "belum tersedia".
+- API di repo terpisah `StikerIn-API`: ASP.NET Core (controller), Dapper + stored function PostgreSQL (tanpa EF Core), file di SeaweedFS lewat presigned URL S3, kuota per user. Semua id UUIDv7; server menolak versi lain.
+- Endpoint (semua di bawah `/api/v1`, respons dibungkus `{ success, message, data, errors }`):
+  `GET /users/me`, `DELETE /users/me` (hapus akun dan semua backup), `GET /packs?since=` (cursor `nextSince`), `GET /packs/{id}`, `POST /packs` (pack baru), `PUT /packs/{id}` dengan `baseVersion` di body (409 kalau versi server berbeda), `DELETE /packs/{id}`, `POST /files/upload-url`, `POST /files/{id}/confirm`, `GET /files/{id}/download-url`.
+- Isi backup: sumber asli (foto/GIF/video), mask, gambar layer, font impor, dan tray. WebP tidak diupload; dirender ulang saat restore. Di JSON layer, path diganti `fileId`/`maskFileId`, font impor jadi `fontFileId` + `fontName`; fps dan crop animasi ada di `sourceOptions`.
+- Sync lewat WorkManager (otomatis saat ada perubahan, periodik 6 jam, dan tombol "Sinkronkan sekarang"): hapus dulu, lalu tarik perubahan server sejak cursor, lalu kirim pack lokal yang berubah (`version != synced_version`). File diupload dulu (dilewati kalau sha256-nya sudah ada), lalu metadata. Kalau konflik, salinan server dipakai dan versi lokal disimpan sebagai pack baru "(konflik)". Pack yang dihapus di HP lain tapi diubah di HP ini disimpan sebagai pack baru.
+- `LiveApiSyncTest` menjalankan dua "HP" terhadap API sungguhan kalau `STIKERIN_LIVE_API` dan `STIKERIN_LIVE_TOKEN_URL` diisi; tanpa itu dilewati.
 ## Distribusi
  
 APK hanya dibagikan lewat GitHub Releases (belum ke Play Store). CI membangun APK debug di setiap push ke `main` dan melampirkannya ke Release di setiap tag `v*`. Signing release memakai keystore dari GitHub Secrets saat sudah diminta.

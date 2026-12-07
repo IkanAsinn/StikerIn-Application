@@ -105,6 +105,26 @@ Arsitekturnya MVVM satu arah. Composable mengirim aksi ke ViewModel, ViewModel m
 
 Tech stack: Kotlin, Coroutines + Flow, Jetpack Compose + Material 3, Hilt, Room, DataStore, ML Kit, Coil 3, Media3, dan libwebp (NDK + CMake).
 
+## Backup (opsional)
+
+Pack bisa di-backup ke server [StikerIn-API](https://github.com/IkanAsinn/StikerIn-API) supaya bisa dipulihkan di HP lain. Login memakai Authentik (OIDC). Tanpa login, app berjalan sepenuhnya offline.
+
+Atur server lewat Gradle property, misalnya di `~/.gradle/gradle.properties` atau dengan `-P` saat build:
+
+| Property | Isi |
+| --- | --- |
+| `stikerin.backup.authIssuer` | Issuer OIDC aplikasi di Authentik, mis. `https://auth.domainmu/application/o/stikerin/` |
+| `stikerin.backup.authClientId` | Client ID provider OAuth2 (public client) |
+| `stikerin.backup.apiUrl` | URL dasar API, mis. `https://api.domainmu/` |
+
+Nilai bawaan di `gradle.properties` hanya contoh (`example.com`); selama itu dipakai, bagian Backup di Pengaturan menampilkan "belum tersedia".
+
+Di Authentik, provider aplikasinya harus:
+
+- client type **Public** (PKCE),
+- redirect URI `com.ikanasinn.stikerin:/oauth2redirect`,
+- scope `openid`, `profile`, `offline_access`, dan `stikerin-roles` (scope mapping peran untuk API).
+
 ## Batasan WhatsApp
 
 Setiap pack dicek terhadap aturan berikut sebelum ditambahkan ke WhatsApp:
@@ -125,7 +145,7 @@ Setiap pack dicek terhadap aturan berikut sebelum ditambahkan ke WhatsApp:
 - [x] Fase 3 (v0.3): teks, gambar, efek
 - [x] Fase 4 (v0.4): animasi dari GIF/video
 - [x] Fase 5 (v0.5): smart edge dan penghalusan tepi
-- [ ] Fase 6 (v1.0): backup (.zip dan sync opsional), onboarding, rilis
+- [ ] Fase 6 (v1.0): backup (.zip dan sync opsional), onboarding, rilis. Sync opsional sudah ada.
 
 ## Lisensi pihak ketiga
 
