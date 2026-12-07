@@ -11,6 +11,7 @@ import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
 import com.ikanasinn.stikerin.core.effects.QualityEffects
 import com.ikanasinn.stikerin.core.model.CropState
+import com.ikanasinn.stikerin.core.model.Ids
 import com.ikanasinn.stikerin.core.model.Layer
 import com.ikanasinn.stikerin.core.model.QualityEffect
 import com.ikanasinn.stikerin.core.model.Sticker
@@ -27,7 +28,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.UUID
 import javax.inject.Inject
 
 sealed interface AddStickerResult {
@@ -140,7 +140,7 @@ class OfflineStickerRepository @Inject constructor(
         val needsTray = packDao.get(packId)?.trayIconPath == null
         val trayPng = if (needsTray) trayIconMaker.encode(image) else null
 
-        val id = UUID.randomUUID().toString()
+        val id = Ids.newId()
         val sourceFile = fileStore.stickerSourceFile(packId, id)
         val webpFile = fileStore.stickerWebpFile(packId, id)
         // Set inside the non-cancellable block, so it is reliable even if the caller is
@@ -190,7 +190,7 @@ class OfflineStickerRepository @Inject constructor(
         emojis: List<String>,
     ): AddStickerResult = withContext(io) {
         precheck(packId, animatedSticker = true)?.let { return@withContext it }
-        val id = UUID.randomUUID().toString()
+        val id = Ids.newId()
         val sourceFile = fileStore.animatedSourceFile(packId, id, isGif)
         var result: AddStickerResult? = null
         try {

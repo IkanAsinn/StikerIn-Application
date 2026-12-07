@@ -15,7 +15,7 @@ class PackExportChecker @Inject constructor(
 ) : PackChecker {
     override fun check(pack: PackWithStickers): List<PackIssue> {
         val candidate = PackCandidate(
-            identifier = pack.pack.id,
+            identifier = pack.pack.whatsAppId,
             name = pack.pack.name,
             publisher = pack.pack.author,
             isAnimated = pack.pack.isAnimated,

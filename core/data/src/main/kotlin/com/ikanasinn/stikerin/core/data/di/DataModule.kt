@@ -19,6 +19,8 @@ import com.ikanasinn.stikerin.core.data.repository.OfflineStickerRepository
 import com.ikanasinn.stikerin.core.data.repository.PackRepository
 import com.ikanasinn.stikerin.core.data.repository.StickerRepository
 import com.ikanasinn.stikerin.core.data.repository.UserPreferencesRepository
+import com.ikanasinn.stikerin.core.data.sync.OfflinePackSyncStore
+import com.ikanasinn.stikerin.core.data.sync.PackSyncStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -46,6 +48,10 @@ abstract class DataModule {
     @Binds
     @Singleton
     abstract fun bindStickerRepository(impl: OfflineStickerRepository): StickerRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPackSyncStore(impl: OfflinePackSyncStore): PackSyncStore
 
     @Binds
     abstract fun bindFrameSourceFactory(impl: FileFrameSourceFactory): FrameSourceFactory

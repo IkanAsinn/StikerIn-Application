@@ -114,6 +114,31 @@ class FontRepositoryTest {
     }
 
     @Test
+    fun importedFont_isExportedAndRestoredUnderTheSameId() = runTest {
+        val source = repository()
+        val font = (source.importBytes("Kartun Keren.ttf", fontBytes) as ImportFontResult.Success).font
+        val exported = source.importedFont(font.id)!!
+        assertThat(exported.name).isEqualTo("Kartun Keren")
+        assertThat(exported.file.readBytes()).isEqualTo(fontBytes)
+        assertThat(source.importedFont(FontIds.DEFAULT)).isNull()
+
+        root.deleteRecursively()
+        val restored = repository()
+        assertThat(restored.restoreImported(font.id, exported.name, fontBytes)).isTrue()
+
+        assertThat(restored.fonts.value.map { it.id }).contains(font.id)
+        assertThat(restored.resolve(font.id)).isNotSameInstanceAs(restored.resolve(FontIds.DEFAULT))
+    }
+
+    @Test
+    fun restoreImported_rejectsBadIdsAndBytes() = runTest {
+        val repo = repository()
+        assertThat(repo.restoreImported("user:../x", "x", fontBytes)).isFalse()
+        assertThat(repo.restoreImported(FontIds.google("Oswald"), "x", fontBytes)).isFalse()
+        assertThat(repo.restoreImported(FontIds.imported("abc"), "x", ByteArray(100) { 7 })).isFalse()
+    }
+
+    @Test
     fun import_invalidBytes_isRejected_andLeavesNoFile() = runTest {
         val repo = repository()
         assertThat(repo.importBytes("evil.ttf", ByteArray(100) { 7 })).isEqualTo(ImportFontResult.Invalid)

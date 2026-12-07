@@ -89,7 +89,8 @@ class PackViewModel @Inject constructor(
 
     fun refreshWhatsAppStatus() {
         viewModelScope.launch {
-            inWhatsApp.value = withContext(io) { whatsApp.isPackAdded(packId) }
+            val pack = packRepository.observePack(packId).first() ?: return@launch
+            inWhatsApp.value = withContext(io) { whatsApp.isPackAdded(pack.pack.whatsAppId) }
         }
     }
 
@@ -136,11 +137,11 @@ class PackViewModel @Inject constructor(
                     events.send(PackEvent.Issues(issues))
                     return@launch
                 }
-                when (val action = withContext(io) { whatsApp.prepareAdd(packId, pack.pack.name) }) {
+                when (val action = withContext(io) { whatsApp.prepareAdd(pack.pack.whatsAppId, pack.pack.name) }) {
                     AddToWhatsAppAction.NotInstalled -> events.send(PackEvent.Message(PackMessage.NotInstalled))
                     AddToWhatsAppAction.AlreadyAdded -> {
                         // The version is bumped on every edit; notifying lets WhatsApp reload it.
-                        withContext(io) { whatsApp.notifyPackChanged(packId) }
+                        withContext(io) { whatsApp.notifyPackChanged(pack.pack.whatsAppId) }
                         events.send(PackEvent.Message(PackMessage.AlreadyInWhatsApp))
                     }
                     is AddToWhatsAppAction.Launch -> events.send(PackEvent.LaunchWhatsApp(action.intent))

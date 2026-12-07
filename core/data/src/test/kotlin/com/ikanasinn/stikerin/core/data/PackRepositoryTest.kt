@@ -86,9 +86,9 @@ class PackRepositoryTest : RepositoryTestBase() {
     fun blockingReads_returnStickersInOrder() = runTest(dispatcher) {
         val pack = packs.createPack("A", "B")
         repeat(3) { stickers.addStaticSticker(pack.id, bitmap(), listOf("😀")) }
-        val blocking = packs.getPackBlocking(pack.id)!!
+        val blocking = packs.getPackByWhatsAppIdBlocking(pack.id)!!
         assertThat(blocking.stickers.map { it.order }).containsExactly(0, 1, 2).inOrder()
         assertThat(packs.getPacksBlocking()).hasSize(1)
-        assertThat(packs.getPackBlocking("missing")).isNull()
+        assertThat(packs.getPackByWhatsAppIdBlocking("missing")).isNull()
     }
 }

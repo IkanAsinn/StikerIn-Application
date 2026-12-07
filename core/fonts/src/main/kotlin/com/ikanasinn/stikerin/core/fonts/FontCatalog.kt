@@ -42,6 +42,13 @@ object FontIds {
     fun google(family: String) = "$GOOGLE_PREFIX$family"
     fun imported(key: String) = "$IMPORTED_PREFIX$key"
     fun googleFamily(id: String): String? = id.takeIf { it.startsWith(GOOGLE_PREFIX) }?.removePrefix(GOOGLE_PREFIX)
+
+    /** The key of an imported font id, if it is one and safe to use in a file name. */
+    fun importedKey(id: String): String? = id.takeIf { it.startsWith(IMPORTED_PREFIX) }
+        ?.removePrefix(IMPORTED_PREFIX)
+        ?.takeIf { key -> key.isNotEmpty() && key.length <= MAX_KEY_LENGTH && key.all { it.isLetterOrDigit() } }
+
+    private const val MAX_KEY_LENGTH = 64
 }
 
 /** The fonts Stikerin knows about besides imported ones. */

@@ -4,10 +4,13 @@ import com.ikanasinn.stikerin.core.data.di.IoDispatcher
 import com.ikanasinn.stikerin.core.data.file.FileStore
 import com.ikanasinn.stikerin.core.data.render.AnimatedStickerRenderer
 import com.ikanasinn.stikerin.core.data.render.StickerRenderer
+import com.ikanasinn.stikerin.core.model.Ids
 import com.ikanasinn.stikerin.core.model.StickerSource
 import com.ikanasinn.stikerin.core.database.TransactionRunner
 import com.ikanasinn.stikerin.core.database.dao.PackDao
 import com.ikanasinn.stikerin.core.database.dao.StickerDao
+import com.ikanasinn.stikerin.core.database.dao.SyncDao
+import com.ikanasinn.stikerin.core.database.entity.DeletedPackEntity
 import com.ikanasinn.stikerin.core.database.entity.PackEntity
 import com.ikanasinn.stikerin.core.model.PackWithStickers
 import com.ikanasinn.stikerin.core.model.StickerPack
@@ -17,7 +20,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import java.util.UUID
 import javax.inject.Inject
 
 interface PackRepository {
@@ -33,12 +35,15 @@ interface PackRepository {
 
     /** Blocking reads for the WhatsApp ContentProvider (never call on the main thread). */
     fun getPacksBlocking(): List<PackWithStickers>
-    fun getPackBlocking(id: String): PackWithStickers?
+
+    /** The pack WhatsApp knows as [identifier] (see [com.ikanasinn.stikerin.core.model.StickerPack.whatsAppId]). */
+    fun getPackByWhatsAppIdBlocking(identifier: String): PackWithStickers?
 }
 
 class OfflinePackRepository @Inject constructor(
     private val packDao: PackDao,
     private val stickerDao: StickerDao,
+    private val syncDao: SyncDao,
     private val fileStore: FileStore,
     private val trayIconMaker: TrayIconMaker,
     private val renderer: StickerRenderer,
@@ -57,7 +62,7 @@ class OfflinePackRepository @Inject constructor(
     override suspend fun createPack(name: String, author: String, isAnimated: Boolean): StickerPack = withContext(io) {
         val now = clock.now()
         val entity = PackEntity(
-            id = UUID.randomUUID().toString(),
+            id = Ids.newId(),
             name = name.trim(),
             author = author.trim(),
             isAnimated = isAnimated,
@@ -76,7 +81,13 @@ class OfflinePackRepository @Inject constructor(
     }
 
     override suspend fun deletePack(id: String) = withContext(io) {
-        packDao.delete(id)
+        withContext(NonCancellable) {
+            transactions.run {
+                // A pack on the backup server is deleted there by the next sync.
+                if (packDao.get(id)?.remoteVersion != null) syncDao.insertDeletedPack(DeletedPackEntity(id))
+                packDao.delete(id)
+            }
+        }
         fileStore.deletePack(id)
     }
 
@@ -121,8 +132,8 @@ class OfflinePackRepository @Inject constructor(
             PackWithStickers(pack.toModel(), stickerDao.getForPackBlocking(pack.id).map { it.toModel() })
         }
 
-    override fun getPackBlocking(id: String): PackWithStickers? =
-        packDao.getBlocking(id)?.let { pack ->
-            PackWithStickers(pack.toModel(), stickerDao.getForPackBlocking(id).map { it.toModel() })
+    override fun getPackByWhatsAppIdBlocking(identifier: String): PackWithStickers? =
+        packDao.getByWhatsAppIdBlocking(identifier)?.let { pack ->
+            PackWithStickers(pack.toModel(), stickerDao.getForPackBlocking(pack.id).map { it.toModel() })
         }
 }
