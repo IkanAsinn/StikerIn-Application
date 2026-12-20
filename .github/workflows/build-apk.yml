@@ -71,13 +71,6 @@ jobs:
       - name: Build and unit test
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
-      # TEMPORARY: prints the exported Room schema so it can be committed; removed right after.
-      - name: Print Room schema 4
-        if: always()
-        run: |
-          f=core/database/schemas/com.ikanasinn.stikerin.core.database.StikerinDatabase/4.json
-          if [ -f "$f" ]; then echo "::notice title=room-schema-4::$(tr -d '\n' < "$f")"; else echo "::warning::no 4.json"; fi
-
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7

@@ -64,6 +64,30 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migrate3To4_turnsAutoFitOnForExistingStickers() {
+        helper.createDatabase(DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO packs (id, name, author, is_animated, tray_icon_path, version, created_at, updated_at, tray_sticker_id) " +
+                    "VALUES ('p1', 'Kucing', 'Ana', 0, NULL, 5, 1, 2, NULL)",
+            )
+            db.execSQL(
+                "INSERT INTO stickers (id, pack_id, sort_order, source_json, mask_path, keep_background, layers_json, " +
+                    "emojis_json, effect_json, rendered_path, created_at) " +
+                    "VALUES ('s1', 'p1', 0, '{}', NULL, 1, '[]', '[]', NULL, '/s1.webp', 3)",
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB, 4, true).use { db ->
+            db.query("SELECT auto_fit, rendered_path, keep_background FROM stickers WHERE id = 's1'").use { c ->
+                assertThat(c.moveToFirst()).isTrue()
+                assertThat(c.getInt(0)).isEqualTo(1)
+                assertThat(c.getString(1)).isEqualTo("/s1.webp")
+                assertThat(c.getInt(2)).isEqualTo(1)
+            }
+        }
+    }
+
     private companion object {
         const val DB = "migration-test"
     }
