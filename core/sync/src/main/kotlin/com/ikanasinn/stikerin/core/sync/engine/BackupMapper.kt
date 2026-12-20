@@ -108,14 +108,20 @@ internal object BackupMapper {
             maskFileId = sticker.maskPath?.let(fileId),
             trimStartMs = animated?.trimStartMs?.toInt(),
             trimEndMs = animated?.trimEndMs?.toInt(),
-            sourceOptions = when {
-                animated != null -> json.encodeToJsonElement(SourceOptions(fps = animated.fps, crop = animated.crop)) as JsonObject
-                !sticker.autoFit -> json.encodeToJsonElement(SourceOptions(autoFit = false)) as JsonObject
-                else -> null
-            },
+            sourceOptions = sourceOptions(sticker, animated),
             effect = sticker.effect?.let { json.encodeToJsonElement(it) },
             layers = JsonArray(sticker.layers.mapNotNull { layer -> toLayerJson(layer, fileId, font) }),
         )
+    }
+
+    /** A GIF or video stores fps and crop. A static sticker stores only "autoFit": false. */
+    private fun sourceOptions(sticker: BackupSticker, animated: StickerSource.Animated?): JsonObject? {
+        val options = when {
+            animated != null -> SourceOptions(fps = animated.fps, crop = animated.crop)
+            !sticker.autoFit -> SourceOptions(autoFit = false)
+            else -> return null
+        }
+        return json.encodeToJsonElement(options) as JsonObject
     }
 
     private fun toLayerJson(
