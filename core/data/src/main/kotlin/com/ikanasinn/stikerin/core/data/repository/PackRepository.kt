@@ -103,7 +103,7 @@ class OfflinePackRepository @Inject constructor(
                 is StickerSource.Animated ->
                     runCatching { animated.renderFirstFrame(src, model.layers, images, model.effect) }.getOrNull()
                 is StickerSource.Image -> StickerBitmaps.loadSource(fileStore, packId, sticker.id)?.let { source ->
-                    StickerBitmaps.render(renderer, source, StickerBitmaps.loadMask(model.maskPath), model.layers, images, model.effect)
+                    StickerBitmaps.render(renderer, source, StickerBitmaps.loadMask(model.maskPath), model.layers, images, model.effect, model.autoFit)
                 }
             } ?: return@withContext false
             val png = trayIconMaker.encode(image) ?: return@withContext false

@@ -37,6 +37,7 @@ internal fun StickerEntity.toModel() = Sticker(
     emojis = StikerinJson.decodeFromString<List<String>>(emojisJson),
     effect = effectJson?.let { StikerinJson.decodeFromString<QualityEffect>(it) },
     renderedPath = renderedPath,
+    autoFit = autoFit,
 )
 
 internal fun Sticker.toEntity(createdAt: Long) = StickerEntity(
@@ -51,6 +52,7 @@ internal fun Sticker.toEntity(createdAt: Long) = StickerEntity(
     effectJson = effect?.let { StikerinJson.encodeToString(it) },
     renderedPath = renderedPath,
     createdAt = createdAt,
+    autoFit = autoFit,
 )
 
 internal fun encodeEmojis(emojis: List<String>): String = StikerinJson.encodeToString(emojis)

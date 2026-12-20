@@ -37,6 +37,13 @@ import kotlin.math.roundToInt
 internal fun MaskPanel(state: EditorUiState, actions: EditorActions) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AutoRemoveRow(state, actions)
+        SwitchRow(
+            label = stringResource(R.string.editor_auto_fit),
+            checked = state.autoFit,
+            onCheckedChange = actions.onAutoFitChange,
+            enabled = state.canEdit && !state.isAnimated,
+            supporting = stringResource(R.string.editor_auto_fit_hint),
+        )
         BrushControls(state, actions)
         SectionLabel(stringResource(R.string.editor_preview_background))
         ChipRow(

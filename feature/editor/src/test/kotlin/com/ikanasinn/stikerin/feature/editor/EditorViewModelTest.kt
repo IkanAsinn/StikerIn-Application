@@ -72,6 +72,42 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun autoFit_startsOn_andCanBeTurnedOffAndUndone() = runTest {
+        val vm = viewModel()
+        assertThat(vm.uiState.value.autoFit).isTrue()
+
+        vm.setAutoFit(false)
+        assertThat(vm.uiState.value.autoFit).isFalse()
+        assertThat(vm.uiState.value.hasChanges).isTrue()
+
+        vm.undo()
+        assertThat(vm.uiState.value.autoFit).isTrue()
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+        vm.redo()
+        assertThat(vm.uiState.value.autoFit).isFalse()
+    }
+
+    @Test
+    fun autoFit_off_isSavedWithTheSticker() = runTest {
+        val vm = viewModel()
+        vm.setAutoFit(false)
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
+        }
+        assertThat(stickers.updates.single().second.autoFit).isFalse()
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+    }
+
+    @Test
+    fun autoFit_isLoadedFromTheSticker() = runTest {
+        packs.edit("p1") { p -> p.copy(stickers = p.stickers.map { it.copy(autoFit = false) }) }
+        val vm = viewModel()
+        assertThat(vm.uiState.value.autoFit).isFalse()
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+    }
+
+    @Test
     fun load_missingSticker_showsNotFound() = runTest {
         val vm = viewModel(id = "nope")
         assertThat(vm.uiState.value.notFound).isTrue()

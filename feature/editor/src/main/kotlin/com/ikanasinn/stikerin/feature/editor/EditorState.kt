@@ -79,6 +79,8 @@ data class EditorUiState(
     val maskRevision: Long = 0,
     /** The "Hapus otomatis" toggle. */
     val autoRemove: Boolean = false,
+    /** The "Rapatkan otomatis" toggle: the saved sticker is zoomed to its content. */
+    val autoFit: Boolean = true,
     val autoStatus: AutoRemoveStatus = AutoRemoveStatus.Idle,
     /** Technical reason for Failed/Unsupported, shown small so the user can report it. */
     val autoErrorDetail: String? = null,

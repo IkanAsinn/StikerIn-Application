@@ -20,6 +20,11 @@ data class Sticker(
     val effect: QualityEffect?,
     /** Last rendered WebP, or null when not rendered yet. */
     val renderedPath: String?,
+    /**
+     * Zoom the finished sticker to its content: transparent space around the subject is cut and
+     * the subject is enlarged to fill the 512x512 canvas. Static stickers only.
+     */
+    val autoFit: Boolean = true,
 )
 
 @Serializable

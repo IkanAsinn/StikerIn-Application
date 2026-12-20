@@ -70,6 +70,8 @@ private data class Snapshot(
     val effect: QualityEffect?,
     /** Trim and fps of an animated sticker; null for a static one. */
     val timing: AnimatedTiming? = null,
+    /** The "Rapatkan otomatis" toggle: zoom the saved sticker to its content. */
+    val autoFit: Boolean = true,
 )
 
 /** What a stroke paints on. */
@@ -188,7 +190,7 @@ class EditorViewModel @Inject constructor(
         val animated = sticker.source as? StickerSource.Animated
         animatedSource = animated
         val timing = animated?.let { AnimatedTiming(it.trimStartMs, it.trimEndMs, it.fps) }
-        val snapshot = Snapshot(mask, !sticker.keepBackground && animated == null, sticker.layers, images, sticker.effect, timing)
+        val snapshot = Snapshot(mask, !sticker.keepBackground && animated == null, sticker.layers, images, sticker.effect, timing, sticker.autoFit)
         saved = snapshot
         snapshot.effect?.let { keepTextSharp = it.keepTextSharp }
         val unsupported = try {
@@ -205,6 +207,7 @@ class EditorViewModel @Inject constructor(
                 source = source,
                 mask = mask,
                 autoRemove = snapshot.autoRemove,
+                autoFit = snapshot.autoFit,
                 layers = snapshot.layers,
                 images = snapshot.images,
                 effect = snapshot.effect,
@@ -223,7 +226,7 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun EditorUiState.snapshot(): Snapshot? =
-        mask?.let { Snapshot(it, autoRemove, layers, images, effect, timing) }
+        mask?.let { Snapshot(it, autoRemove, layers, images, effect, timing, autoFit) }
 
     /** Replaces the editor state, recording the old one for undo (once per [coalesce] key). */
     private fun applyChange(next: Snapshot, coalesce: Any? = null) {
@@ -245,6 +248,7 @@ class EditorViewModel @Inject constructor(
             state.copy(
                 mask = snapshot.mask,
                 autoRemove = snapshot.autoRemove,
+                autoFit = snapshot.autoFit,
                 layers = snapshot.layers,
                 images = snapshot.images,
                 effect = snapshot.effect,
@@ -765,6 +769,14 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /** Turns "Rapatkan otomatis" on or off. Takes effect when the sticker is saved. */
+    fun setAutoFit(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.canEdit || state.isAnimated || enabled == state.autoFit) return
+        val current = state.snapshot() ?: return
+        applyChange(current.copy(autoFit = enabled))
+    }
+
     /** Retries after a failed download or segmentation. */
     fun retryAutoRemove() {
         if (_uiState.value.autoStatus == AutoRemoveStatus.Failed) runAutoRemove()
@@ -993,6 +1005,7 @@ class EditorViewModel @Inject constructor(
                     images = snapshot.images.mapValues { LayerImage(it.value.bitmap, it.value.mask) },
                     effect = snapshot.effect,
                     timing = snapshot.timing,
+                    autoFit = snapshot.autoFit,
                 )
                 when (val result = stickerRepository.updateSticker(stickerId, edit)) {
                     is UpdateStickerResult.Success -> null

@@ -161,6 +161,7 @@ class OfflinePackSyncStore @Inject constructor(
                             maskPath = sticker.maskPath,
                             layers = sticker.layers,
                             effect = sticker.effect,
+                            autoFit = sticker.autoFit,
                         )
                     },
                 ),
@@ -251,6 +252,7 @@ class OfflinePackSyncStore @Inject constructor(
                     emojis = item.emojis,
                     effect = item.effect,
                     renderedPath = webpFile.path,
+                    autoFit = item.autoFit && source is StickerSource.Image,
                 )
             }
             val tray: File? = pack.trayPath?.let { place(it, fileStore.trayFile(packId, revision)) }
@@ -421,7 +423,7 @@ class OfflinePackSyncStore @Inject constructor(
         return when (source) {
             is StickerSource.Image -> {
                 val bitmap = StickerBitmaps.decode(File(source.path)) ?: throw RestoreException("Unreadable source of sticker ${item.id}")
-                val image = StickerBitmaps.render(renderer, bitmap, StickerBitmaps.loadMask(maskPath), layers, images, item.effect)
+                val image = StickerBitmaps.render(renderer, bitmap, StickerBitmaps.loadMask(maskPath), layers, images, item.effect, item.autoFit)
                 when (val fit = encoder.encode(image)) {
                     is FitResult.Success -> Rendered(fit.bytes, image)
                     is FitResult.TooLarge -> throw RestoreException("Sticker ${item.id} does not fit")
