@@ -367,6 +367,7 @@ class EditorViewModelTest {
     fun save_exception_showsSaveFailed() = runTest {
         stickers.updateError = IOException("disk full")
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.save()
         assertThat(vm.uiState.value.error).isEqualTo(EditorError.SaveFailed)
         assertThat(vm.uiState.value.saving).isFalse()
