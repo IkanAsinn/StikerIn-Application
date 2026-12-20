@@ -90,8 +90,15 @@ class EditorViewModelTest {
     }
 
     @Test
-    fun autoRemoveOnOpen_appliesSegmentation() = runTest {
+    fun openedFromPicker_keepsBackgroundUntilUserTurnsOnAutoRemove() = runTest {
         val vm = viewModel(autoRemove = true)
+        val opened = vm.uiState.value
+        assertThat(segmenter.segmentCalls).isEqualTo(0)
+        assertThat(opened.autoRemove).isFalse()
+        assertThat(opened.mask!!.isFullyOpaque).isTrue()
+        assertThat(opened.canSave).isTrue()
+
+        vm.setAutoRemove(true)
         val state = vm.uiState.value
         assertThat(segmenter.segmentCalls).isEqualTo(1)
         assertThat(state.autoRemove).isTrue()
@@ -166,6 +173,7 @@ class EditorViewModelTest {
     @Test
     fun toggleOff_restoresOriginalBackground_andUndoBringsMaskBack() = runTest {
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.setAutoRemove(false)
         assertThat(vm.uiState.value.autoRemove).isFalse()
         assertThat(vm.uiState.value.mask!!.isFullyOpaque).isTrue()
@@ -245,6 +253,7 @@ class EditorViewModelTest {
     @Test
     fun save_success_storesMaskAndEmitsSaved() = runTest {
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.eventFlow.test {
             vm.save()
             assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
@@ -262,6 +271,7 @@ class EditorViewModelTest {
         segmenter.ensureError = IllegalStateException("API unavailable")
 
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
 
         val state = vm.uiState.value
         assertThat(state.autoStatus).isEqualTo(AutoRemoveStatus.Failed)
@@ -308,6 +318,7 @@ class EditorViewModelTest {
     fun save_tooLarge_showsError() = runTest {
         stickers.updateResult = UpdateStickerResult.TooLarge(smallestSize = 120_000, limitBytes = 100_000)
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.save()
         assertThat(vm.uiState.value.error).isEqualTo(EditorError.TooLarge(120_000, 100_000))
         assertThat(vm.uiState.value.saving).isFalse()
@@ -328,6 +339,7 @@ class EditorViewModelTest {
     @Test
     fun close_withChanges_asksFirst() = runTest {
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.eventFlow.test {
             vm.requestClose()
             assertThat(vm.uiState.value.confirmDiscard).isTrue()
@@ -354,6 +366,7 @@ class EditorViewModelTest {
         val gate = CompletableDeferred<Unit>()
         stickers.updateGate = gate
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.eventFlow.test {
             vm.save()
             assertThat(vm.uiState.value.saving).isTrue()

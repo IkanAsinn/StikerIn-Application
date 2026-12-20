@@ -92,7 +92,8 @@ class EditorViewModel @Inject constructor(
 ) : ViewModel() {
 
     val stickerId: String = checkNotNull(savedStateHandle[STICKER_ID_ARG]) { "Missing $STICKER_ID_ARG" }
-    private val autoRemoveOnOpen: Boolean = savedStateHandle[AUTO_REMOVE_ARG] ?: false
+    /** True for a sticker fresh from the picker. The background is not removed until the user turns it on. */
+    private val openedFromPicker: Boolean = savedStateHandle[AUTO_REMOVE_ARG] ?: false
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState
@@ -208,7 +209,7 @@ class EditorViewModel @Inject constructor(
                 images = snapshot.images,
                 effect = snapshot.effect,
                 autoStatus = if (unsupported) AutoRemoveStatus.Unsupported else AutoRemoveStatus.Idle,
-                isNew = autoRemoveOnOpen,
+                isNew = openedFromPicker,
                 timing = timing,
                 tab = if (animated != null) EditorTab.Animation else it.tab,
                 animation = animated?.let { _ -> AnimationUi(durationMs = maxOf(timing!!.trimEndMs, 1)) },
@@ -219,8 +220,6 @@ class EditorViewModel @Inject constructor(
             loadAnimation(animated)
             return
         }
-        // A sticker fresh from the picker gets its background removed right away.
-        if (autoRemoveOnOpen && editable.mask == null && !unsupported) runAutoRemove()
     }
 
     private fun EditorUiState.snapshot(): Snapshot? =
