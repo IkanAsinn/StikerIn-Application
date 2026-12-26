@@ -223,14 +223,26 @@ class StickerRendererTest {
     }
 
     @Test
-    fun autoFit_appliesToLayersAndKeepsTextSharpAfterTheEffect() {
+    fun autoFit_zoomsSharpTextDrawnAfterTheEffect() {
         val effect = EffectPreset.Burik.effect!!.copy(keepTextSharp = true)
-        val result = renderer.renderStickerDetailed(
-            smallSubject(), null, listOf(text(size = 40f)), emptyMap(), effect, autoFit = true,
-        )
+        val layers = listOf(text(size = 40f))
+        val plain = renderer.renderStickerDetailed(transparent, null, layers, emptyMap(), null, autoFit = true)
+        val withEffect = renderer.renderStickerDetailed(transparent, null, layers, emptyMap(), effect, autoFit = true)
 
-        assertThat(result.zoomed).isTrue()
-        assertThat(result.bitmap.width).isEqualTo(512)
+        assertThat(plain.zoomed).isTrue()
+        assertThat(withEffect.zoomed).isTrue()
+        // The text is all there is, and the effect skips it: same place, size and sharpness.
+        assertThat(withEffect.bitmap.sameAs(plain.bitmap)).isTrue()
+    }
+
+    @Test
+    fun autoFit_worksAtOtherOutputSizes() {
+        val out = renderer.render(smallSubject(), emptyList(), emptyMap(), null, size = 256, autoFit = true)
+
+        assertThat(out.width).isEqualTo(256)
+        assertThat(out.getPixel(20, 20)).isEqualTo(Color.RED)
+        assertThat(out.getPixel(235, 235)).isEqualTo(Color.RED)
+        assertThat(out.getPixel(4, 128) ushr 24).isEqualTo(0)
     }
 
     // endregion

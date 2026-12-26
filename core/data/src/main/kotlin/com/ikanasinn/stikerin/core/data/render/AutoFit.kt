@@ -18,8 +18,11 @@ object AutoFit {
     /** Empty share of the canvas kept on each side of the subject. */
     const val MARGIN = 0.04f
 
-    /** A subject that is already this share of the canvas, on its longer side, is left as it is. */
-    const val FILLED = 0.9f
+    /**
+     * A subject that is already this share of the canvas, on its longer side, is left as it is:
+     * zooming it by less than about 5% would only cost sharpness.
+     */
+    const val FILLED = 0.87f
 
     /** Upper limit of the zoom: a tiny subject would only become a blur. */
     const val MAX_ZOOM = 6f

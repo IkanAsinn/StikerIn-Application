@@ -59,6 +59,12 @@ class AutoFitTest {
     }
 
     @Test
+    fun plan_neverZoomsByOnlyAFewPercent() {
+        assertThat(AutoFit.plan(Rect(28, 28, 484, 484), 512)).isNull() // 89%
+        assertThat(AutoFit.plan(Rect(36, 36, 476, 476), 512)!!.zoom).isGreaterThan(1.05f) // 86%
+    }
+
+    @Test
     fun plan_isNullWithoutContent() {
         assertThat(AutoFit.plan(null, 512)).isNull()
     }
