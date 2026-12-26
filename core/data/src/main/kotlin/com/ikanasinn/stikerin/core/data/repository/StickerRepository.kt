@@ -70,6 +70,8 @@ class StickerEdit(
      * stickers. Animated stickers have no mask: [mask] is ignored for them.
      */
     val timing: AnimatedTiming? = null,
+    /** Zoom the finished static sticker to its content. Ignored for animated stickers. */
+    val autoFit: Boolean = true,
 )
 
 data class AnimatedTiming(val trimStartMs: Long, val trimEndMs: Long, val fps: Int)
@@ -132,13 +134,15 @@ class OfflineStickerRepository @Inject constructor(
         // Cheap checks first, so a full or missing pack does not pay for encoding.
         precheck(packId)?.let { return@withContext it }
 
-        // Slow work (encode, file writes) happens outside the transaction.
-        val webp = when (val fit = encoder.encode(image)) {
+        // Slow work (encode, file writes) happens outside the transaction. The sticker is zoomed to
+        // its content like every static sticker; the source file keeps the picture as it was cropped.
+        val rendered = renderer.renderSticker(image, null, emptyList(), emptyMap(), null, autoFit = true)
+        val webp = when (val fit = encoder.encode(rendered)) {
             is FitResult.Success -> fit.bytes
             is FitResult.TooLarge -> return@withContext AddStickerResult.TooLarge(fit.smallestSize, fit.limitBytes)
         }
         val needsTray = packDao.get(packId)?.trayIconPath == null
-        val trayPng = if (needsTray) trayIconMaker.encode(image) else null
+        val trayPng = if (needsTray) trayIconMaker.encode(rendered) else null
 
         val id = Ids.newId()
         val sourceFile = fileStore.stickerSourceFile(packId, id)
@@ -243,6 +247,7 @@ class OfflineStickerRepository @Inject constructor(
                     emojis = emojis,
                     effect = null,
                     renderedPath = webpFile.path,
+                    autoFit = false,
                 )
                 stickerDao.insert(sticker.toEntity(createdAt = now))
                 if (trayPng != null && packDao.get(packId)?.trayIconPath == null) {
@@ -337,7 +342,7 @@ class OfflineStickerRepository @Inject constructor(
             is StickerSource.Image -> {
                 val source = StickerBitmaps.loadSource(fileStore, packId, stickerId)
                     ?: return@withContext UpdateStickerResult.NotFound
-                val image = StickerBitmaps.render(renderer, source, edit.mask, layers, edit.images, effect)
+                val image = StickerBitmaps.render(renderer, source, edit.mask, layers, edit.images, effect, edit.autoFit)
                 when (val fit = encoder.encode(image)) {
                     is FitResult.Success -> Rendered(current, fit.bytes, if (isTraySticker) trayIconMaker.encode(image) else null, adjusted = false)
                     is FitResult.TooLarge -> return@withContext UpdateStickerResult.TooLarge(fit.smallestSize, fit.limitBytes)
@@ -359,8 +364,9 @@ class OfflineStickerRepository @Inject constructor(
         }
         val webp = rendered.webp
         val trayPng = rendered.trayPng
-        // Animated stickers keep their background.
+        // Animated stickers keep their background and are never zoomed to their content.
         val mask = edit.mask.takeIf { rendered.source is StickerSource.Image }
+        val autoFit = edit.autoFit && rendered.source is StickerSource.Image
         val maskPng = mask?.let(MaskBitmaps::encodePng)
 
         // New files get new names: the old ones stay valid until the DB points elsewhere.
@@ -415,6 +421,7 @@ class OfflineStickerRepository @Inject constructor(
                     keepBackground = edit.keepBackground || rendered.source is StickerSource.Animated,
                     layersJson = StikerinJson.encodeToString<List<Layer>>(savedLayers),
                     effectJson = effect?.let { StikerinJson.encodeToString(it) },
+                    autoFit = autoFit,
                     renderedPath = webpFile.path,
                 )
                 val oldTray = packDao.get(packId)?.trayIconPath
@@ -433,6 +440,7 @@ class OfflineStickerRepository @Inject constructor(
                         keepBackground = edit.keepBackground || rendered.source is StickerSource.Animated,
                         layers = savedLayers,
                         effect = effect,
+                        autoFit = autoFit,
                         renderedPath = webpFile.path,
                     ),
                     adjusted = rendered.adjusted,

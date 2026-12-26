@@ -146,4 +146,104 @@ class StickerRendererTest {
         val out = renderer.render(base, emptyList(), emptyMap(), EffectPreset.Neutral)
         assertThat(out.sameAs(renderer.render(base, emptyList(), emptyMap(), null))).isTrue()
     }
+
+    // region Auto fit
+
+    /** A red [side] x [side] square, centered, on a transparent 512x512 canvas. */
+    private fun smallSubject(side: Int = 100): Bitmap {
+        val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val from = (512 - side) / 2
+        for (y in from until from + side) for (x in from until from + side) bitmap.setPixel(x, y, Color.RED)
+        return bitmap
+    }
+
+    @Test
+    fun autoFit_enlargesASmallSubjectToFillTheCanvas() {
+        val result = renderer.renderStickerDetailed(smallSubject(), null, emptyList(), emptyMap(), null, autoFit = true)
+
+        assertThat(result.zoomed).isTrue()
+        // 100 px becomes 92% of 512, so the old corner area of the subject is now far from its edge.
+        assertThat(result.bitmap.getPixel(40, 40)).isEqualTo(Color.RED)
+        assertThat(result.bitmap.getPixel(470, 470)).isEqualTo(Color.RED)
+        // The margin stays empty.
+        assertThat(result.bitmap.getPixel(8, 256) ushr 24).isEqualTo(0)
+        assertThat(result.bitmap.getPixel(256, 504) ushr 24).isEqualTo(0)
+    }
+
+    @Test
+    fun autoFit_off_keepsTheSubjectSmall() {
+        val result = renderer.renderStickerDetailed(smallSubject(), null, emptyList(), emptyMap(), null, autoFit = false)
+
+        assertThat(result.zoomed).isFalse()
+        assertThat(result.bitmap.getPixel(40, 40) ushr 24).isEqualTo(0)
+        assertThat(result.bitmap.getPixel(256, 256)).isEqualTo(Color.RED)
+    }
+
+    @Test
+    fun autoFit_leavesAFullPictureAlone() {
+        val result = renderer.renderStickerDetailed(solid(Color.BLUE), null, emptyList(), emptyMap(), null, autoFit = true)
+
+        assertThat(result.zoomed).isFalse()
+        assertThat(result.bitmap.getPixel(0, 0)).isEqualTo(Color.BLUE)
+    }
+
+    @Test
+    fun autoFit_leavesAPictureWithBarsAlone() {
+        // Pas: a wide photo that uses the full width, with empty bars above and below.
+        val wide = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        for (y in 112 until 400) for (x in 0 until 512) wide.setPixel(x, y, Color.GREEN)
+        val result = renderer.renderStickerDetailed(wide, null, emptyList(), emptyMap(), null, autoFit = true)
+
+        assertThat(result.zoomed).isFalse()
+        assertThat(result.bitmap.getPixel(256, 50) ushr 24).isEqualTo(0)
+    }
+
+    @Test
+    fun autoFit_aTransparentStickerStaysTransparent() {
+        val result = renderer.renderStickerDetailed(transparent, null, emptyList(), emptyMap(), null, autoFit = true)
+
+        assertThat(result.zoomed).isFalse()
+        assertThat(result.bitmap.alphaIn(0, 0, 512, 512)).isEqualTo(0)
+    }
+
+    @Test
+    fun autoFit_countsLayersWhenMeasuring() {
+        // A text far from the subject: the zoom must keep both inside the canvas.
+        val withText = renderer.renderStickerDetailed(
+            smallSubject(), null, listOf(text(x = 256f, y = 460f, size = 60f)), emptyMap(), null, autoFit = true,
+        )
+        val without = renderer.renderStickerDetailed(smallSubject(), null, emptyList(), emptyMap(), null, autoFit = true)
+
+        assertThat(withText.zoomed).isTrue()
+        // The subject is zoomed less when there is more to fit, so its edge stays further from the border.
+        assertThat(withText.bitmap.getPixel(40, 40) ushr 24).isEqualTo(0)
+        assertThat(without.bitmap.getPixel(40, 40)).isEqualTo(Color.RED)
+        // The text is still on the sticker.
+        assertThat(withText.bitmap.alphaIn(0, 380, 512, 512)).isGreaterThan(0)
+    }
+
+    @Test
+    fun autoFit_zoomsSharpTextDrawnAfterTheEffect() {
+        val effect = EffectPreset.Burik.effect!!.copy(keepTextSharp = true)
+        val layers = listOf(text(size = 40f))
+        val plain = renderer.renderStickerDetailed(transparent, null, layers, emptyMap(), null, autoFit = true)
+        val withEffect = renderer.renderStickerDetailed(transparent, null, layers, emptyMap(), effect, autoFit = true)
+
+        assertThat(plain.zoomed).isTrue()
+        assertThat(withEffect.zoomed).isTrue()
+        // The text is all there is, and the effect skips it: same place, size and sharpness.
+        assertThat(withEffect.bitmap.sameAs(plain.bitmap)).isTrue()
+    }
+
+    @Test
+    fun autoFit_worksAtOtherOutputSizes() {
+        val out = renderer.render(smallSubject(), emptyList(), emptyMap(), null, size = 256, autoFit = true)
+
+        assertThat(out.width).isEqualTo(256)
+        assertThat(out.getPixel(20, 20)).isEqualTo(Color.RED)
+        assertThat(out.getPixel(235, 235)).isEqualTo(Color.RED)
+        assertThat(out.getPixel(4, 128) ushr 24).isEqualTo(0)
+    }
+
+    // endregion
 }

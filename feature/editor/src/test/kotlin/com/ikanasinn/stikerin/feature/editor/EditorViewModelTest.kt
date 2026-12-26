@@ -72,6 +72,42 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun autoFit_startsOn_andCanBeTurnedOffAndUndone() = runTest {
+        val vm = viewModel()
+        assertThat(vm.uiState.value.autoFit).isTrue()
+
+        vm.setAutoFit(false)
+        assertThat(vm.uiState.value.autoFit).isFalse()
+        assertThat(vm.uiState.value.hasChanges).isTrue()
+
+        vm.undo()
+        assertThat(vm.uiState.value.autoFit).isTrue()
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+        vm.redo()
+        assertThat(vm.uiState.value.autoFit).isFalse()
+    }
+
+    @Test
+    fun autoFit_off_isSavedWithTheSticker() = runTest {
+        val vm = viewModel()
+        vm.setAutoFit(false)
+        vm.eventFlow.test {
+            vm.save()
+            assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
+        }
+        assertThat(stickers.updates.single().second.autoFit).isFalse()
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+    }
+
+    @Test
+    fun autoFit_isLoadedFromTheSticker() = runTest {
+        packs.edit("p1") { p -> p.copy(stickers = p.stickers.map { it.copy(autoFit = false) }) }
+        val vm = viewModel()
+        assertThat(vm.uiState.value.autoFit).isFalse()
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+    }
+
+    @Test
     fun load_missingSticker_showsNotFound() = runTest {
         val vm = viewModel(id = "nope")
         assertThat(vm.uiState.value.notFound).isTrue()
@@ -90,8 +126,15 @@ class EditorViewModelTest {
     }
 
     @Test
-    fun autoRemoveOnOpen_appliesSegmentation() = runTest {
+    fun openedFromPicker_keepsBackgroundUntilUserTurnsOnAutoRemove() = runTest {
         val vm = viewModel(autoRemove = true)
+        val opened = vm.uiState.value
+        assertThat(segmenter.segmentCalls).isEqualTo(0)
+        assertThat(opened.autoRemove).isFalse()
+        assertThat(opened.mask!!.isFullyOpaque).isTrue()
+        assertThat(opened.canSave).isTrue()
+
+        vm.setAutoRemove(true)
         val state = vm.uiState.value
         assertThat(segmenter.segmentCalls).isEqualTo(1)
         assertThat(state.autoRemove).isTrue()
@@ -166,6 +209,7 @@ class EditorViewModelTest {
     @Test
     fun toggleOff_restoresOriginalBackground_andUndoBringsMaskBack() = runTest {
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.setAutoRemove(false)
         assertThat(vm.uiState.value.autoRemove).isFalse()
         assertThat(vm.uiState.value.mask!!.isFullyOpaque).isTrue()
@@ -245,6 +289,7 @@ class EditorViewModelTest {
     @Test
     fun save_success_storesMaskAndEmitsSaved() = runTest {
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.eventFlow.test {
             vm.save()
             assertThat(awaitItem()).isEqualTo(EditorEvent.Saved)
@@ -262,6 +307,7 @@ class EditorViewModelTest {
         segmenter.ensureError = IllegalStateException("API unavailable")
 
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
 
         val state = vm.uiState.value
         assertThat(state.autoStatus).isEqualTo(AutoRemoveStatus.Failed)
@@ -308,6 +354,7 @@ class EditorViewModelTest {
     fun save_tooLarge_showsError() = runTest {
         stickers.updateResult = UpdateStickerResult.TooLarge(smallestSize = 120_000, limitBytes = 100_000)
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.save()
         assertThat(vm.uiState.value.error).isEqualTo(EditorError.TooLarge(120_000, 100_000))
         assertThat(vm.uiState.value.saving).isFalse()
@@ -320,6 +367,7 @@ class EditorViewModelTest {
     fun save_exception_showsSaveFailed() = runTest {
         stickers.updateError = IOException("disk full")
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.save()
         assertThat(vm.uiState.value.error).isEqualTo(EditorError.SaveFailed)
         assertThat(vm.uiState.value.saving).isFalse()
@@ -328,6 +376,7 @@ class EditorViewModelTest {
     @Test
     fun close_withChanges_asksFirst() = runTest {
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.eventFlow.test {
             vm.requestClose()
             assertThat(vm.uiState.value.confirmDiscard).isTrue()
@@ -354,6 +403,7 @@ class EditorViewModelTest {
         val gate = CompletableDeferred<Unit>()
         stickers.updateGate = gate
         val vm = viewModel(autoRemove = true)
+        vm.setAutoRemove(true)
         vm.eventFlow.test {
             vm.save()
             assertThat(vm.uiState.value.saving).isTrue()

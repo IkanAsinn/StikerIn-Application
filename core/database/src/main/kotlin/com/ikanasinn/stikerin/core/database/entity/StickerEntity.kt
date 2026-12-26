@@ -34,4 +34,6 @@ data class StickerEntity(
     @ColumnInfo(name = "effect_json") val effectJson: String?,
     @ColumnInfo(name = "rendered_path") val renderedPath: String?,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** Rows from before v4 get 1: every existing sticker is zoomed to its content. */
+    @ColumnInfo(name = "auto_fit", defaultValue = "1") val autoFit: Boolean = true,
 )

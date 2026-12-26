@@ -71,6 +71,45 @@ class BackupMapperTest {
     }
 
     @Test
+    fun staticSticker_withAutoFitOn_hasNoSourceOptions_andRestoresOn() {
+        val pack = pack(sticker("s1", "/p/img.png"))
+
+        val dto = BackupMapper.toSaveDto(pack, baseVersion = null, fileId = ids::get, font = { null })
+
+        assertThat(dto.stickers.single().sourceOptions).isNull()
+        val restored = restore(dto.stickers).single()
+        assertThat(restored.autoFit).isTrue()
+    }
+
+    @Test
+    fun staticSticker_withAutoFitOff_keepsItThroughTheServer() {
+        val pack = pack(sticker("s1", "/p/img.png").copy(autoFit = false))
+
+        val dto = BackupMapper.toSaveDto(pack, baseVersion = null, fileId = ids::get, font = { null })
+
+        assertThat(dto.stickers.single().sourceOptions!!["autoFit"]!!.jsonPrimitive.content).isEqualTo("false")
+        assertThat(restore(dto.stickers).single().autoFit).isFalse()
+    }
+
+    @Test
+    fun animatedSticker_neverWritesAutoFit() {
+        val animated = sticker("s1", "/p/anim.gif").copy(
+            source = StickerSource.Gif("/p/anim.gif", 0, 1_000),
+            autoFit = false,
+        )
+
+        val dto = BackupMapper.toSaveDto(pack(animated, animated = true), baseVersion = null, fileId = ids::get, font = { null })
+
+        assertThat(dto.stickers.single().sourceOptions!!.containsKey("autoFit")).isFalse()
+    }
+
+    private fun restore(stickers: List<com.ikanasinn.stikerin.core.sync.api.StickerDto>): List<BackupSticker> {
+        val server = PackDto("p1", "Kucing", "Ana", false, null, 1, null, stickers)
+        val downloaded = BackupMapper.fileIds(server).associateWith { "/download/$it" }
+        return BackupMapper.toBackupPack(server, downloaded)!!.stickers
+    }
+
+    @Test
     fun missingFiles_leaveOutTheStickerOrLayer() {
         val pack = pack(
             sticker("s1", "/p/missing.png", layers = emptyList()),

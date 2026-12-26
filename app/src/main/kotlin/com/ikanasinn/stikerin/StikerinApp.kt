@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.ikanasinn.stikerin.core.data.diagnostics.CrashLog
+import com.ikanasinn.stikerin.core.data.repository.AutoFitMigration
 import com.ikanasinn.stikerin.core.data.repository.LegacyIdMigration
 import com.ikanasinn.stikerin.core.sync.BackupManager
 import dagger.hilt.android.HiltAndroidApp
@@ -24,6 +25,8 @@ class StikerinApp : Application(), Configuration.Provider {
 
     @Inject lateinit var idMigration: LegacyIdMigration
 
+    @Inject lateinit var autoFitMigration: AutoFitMigration
+
     /** Lives as long as the process: the backup watches for changes while the app runs. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -39,6 +42,8 @@ class StikerinApp : Application(), Configuration.Provider {
             // pack that fails keeps its ids until the next start.
             runCatching { idMigration.run() }
             backup.get().start(appScope)
+            // Last and in the background: it renders every older static sticker once.
+            runCatching { autoFitMigration.run() }
         }
     }
 }

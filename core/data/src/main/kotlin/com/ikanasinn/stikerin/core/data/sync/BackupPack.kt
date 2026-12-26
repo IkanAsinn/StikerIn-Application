@@ -29,6 +29,8 @@ data class BackupSticker(
     val maskPath: String?,
     val layers: List<Layer>,
     val effect: QualityEffect?,
+    /** See [com.ikanasinn.stikerin.core.model.Sticker.autoFit]. Backups from before it existed read as true. */
+    val autoFit: Boolean = true,
 )
 
 /** A local pack and where it stands with the server. */

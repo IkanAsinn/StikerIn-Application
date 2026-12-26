@@ -1,6 +1,7 @@
 package com.ikanasinn.stikerin.feature.editor
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -350,6 +351,65 @@ class EditorLayersViewModelTest {
         vm.setEffectPreset(EffectPreset.Original)
         assertThat(vm.uiState.value.effect).isNull()
         assertThat(vm.uiState.value.effectPreview).isNull()
+    }
+
+    /** A red 100 px square in the middle of a transparent canvas. */
+    private fun useSmallSubject() {
+        stickers.sources["s1"] = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply {
+            for (y in 206 until 306) for (x in 206 until 306) setPixel(x, y, Color.RED)
+        }
+    }
+
+    /** Alpha at a point that only a subject zoomed to the canvas covers. */
+    private fun EditorViewModel.previewAlphaOutsideSubject(): Int =
+        Color.alpha(uiState.value.effectPreview!!.getPixel(100, 100))
+
+    @Test
+    fun effectPreview_isZoomedLikeTheSavedSticker_onTheEffectTabOnly() = runTest {
+        useSmallSubject()
+        val vm = viewModel()
+        vm.selectTab(EditorTab.Effect)
+        vm.setEffectPreset(EffectPreset.Pixel)
+        advanceUntilIdle()
+        assertThat(vm.previewAlphaOutsideSubject()).isEqualTo(255)
+
+        // The brush works in sticker pixels, so the zoomed picture goes away at once.
+        vm.selectTab(EditorTab.Mask)
+        assertThat(vm.uiState.value.effectPreview).isNull()
+        advanceUntilIdle()
+        assertThat(vm.previewAlphaOutsideSubject()).isEqualTo(0)
+
+        vm.selectTab(EditorTab.Effect)
+        advanceUntilIdle()
+        assertThat(vm.previewAlphaOutsideSubject()).isEqualTo(255)
+    }
+
+    @Test
+    fun effectPreview_isNotZoomedWithAutoFitOff() = runTest {
+        useSmallSubject()
+        val vm = viewModel()
+        vm.setAutoFit(false)
+        vm.selectTab(EditorTab.Effect)
+        vm.setEffectPreset(EffectPreset.Pixel)
+        advanceUntilIdle()
+        assertThat(vm.previewAlphaOutsideSubject()).isEqualTo(0)
+    }
+
+    @Test
+    fun selectingALayerFromTheEffectTab_dropsTheZoomedPreview() = runTest {
+        useSmallSubject()
+        val vm = viewModel()
+        val layer = vm.addText()
+        vm.selectTab(EditorTab.Effect)
+        vm.setEffectPreset(EffectPreset.Pixel)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.effectPreview).isNotNull()
+
+        vm.selectLayer(layer.id)
+        assertThat(vm.uiState.value.tab).isEqualTo(EditorTab.Text)
+        assertThat(vm.uiState.value.effectPreview).isNull()
+        advanceUntilIdle()
+        assertThat(vm.previewAlphaOutsideSubject()).isEqualTo(0)
     }
 
     @Test

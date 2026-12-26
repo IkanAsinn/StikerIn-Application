@@ -173,6 +173,7 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
             edit.images.mapValues { LayerImage(it.value.bitmap, it.value.mask?.copy()) },
             edit.effect,
             edit.timing,
+            edit.autoFit,
         )
         updateGate?.await()
         updateError?.let { throw it }
@@ -185,7 +186,7 @@ class FakeStickerRepository(private val packs: FakePackRepository) : StickerRepo
                 is StickerSource.Animated -> edit.timing?.let { t -> src.withTiming(t.trimStartMs, t.trimEndMs, t.fps) } ?: src
                 else -> src
             }
-            it.copy(source = source, maskPath = path, keepBackground = edit.keepBackground, layers = edit.layers, effect = edit.effect)
+            it.copy(source = source, maskPath = path, keepBackground = edit.keepBackground, layers = edit.layers, effect = edit.effect, autoFit = edit.autoFit)
         }
         val sticker = packs.packs.value.flatMap { it.stickers }.find { it.id == stickerId }
             ?: return UpdateStickerResult.NotFound

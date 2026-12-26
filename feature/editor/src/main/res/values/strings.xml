@@ -18,6 +18,8 @@
     <string name="editor_tab_animation_static">%1$s, hanya untuk stiker dari GIF atau video</string>
 
     <string name="editor_auto_remove">Hapus otomatis</string>
+    <string name="editor_auto_fit">Rapatkan otomatis</string>
+    <string name="editor_auto_fit_hint">Ruang kosong di sekitar objek dipotong dan objek diperbesar sampai memenuhi stiker. Kanvas di sini tidak ikut berubah; hasilnya terlihat setelah disimpan, atau di tab Efek kalau stiker memakai efek.</string>
     <string name="editor_auto_hint">Background dihapus langsung di HP, foto tidak dikirim ke mana pun.</string>
     <string name="editor_auto_checking">Menyiapkan…</string>
     <string name="editor_auto_downloading">Mengunduh model (sekali saja)…</string>

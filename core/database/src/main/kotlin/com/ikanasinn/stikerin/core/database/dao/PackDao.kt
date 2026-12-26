@@ -42,6 +42,19 @@ interface PackDao {
     @Query("UPDATE packs SET version = version + 1, updated_at = :now WHERE id = :id")
     suspend fun bumpVersion(id: String, now: Long)
 
+    /**
+     * For new renders of unchanged content: WhatsApp must load the pack again, but the user did not
+     * edit it, so it keeps its place in the list (`updated_at`). A pack that was in sync stays in
+     * sync, because renders are not backed up; otherwise two phones that both render a pack again
+     * would report a conflict.
+     */
+    @Query(
+        "UPDATE packs SET version = version + 1, " +
+            "synced_version = CASE WHEN synced_version = version THEN version + 1 ELSE synced_version END " +
+            "WHERE id = :id",
+    )
+    suspend fun bumpRenderVersion(id: String)
+
     @Query("SELECT * FROM packs")
     suspend fun getAll(): List<PackEntity>
 

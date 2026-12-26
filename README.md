@@ -17,6 +17,8 @@ Semua proses berjalan di HP, tanpa server: hapus background, efek, dan encode We
   - Brush Hapus/Pulihkan dengan ukuran dan feather, zoom dan geser dua jari, serta undo/redo.
   - Smart edge: brush hanya mengubah warna yang mirip dengan titik awal sapuan.
   - Tepi selalu dihaluskan supaya tidak ada garis atau halo putih.
+  - Background tidak dihapus otomatis saat editor dibuka; nyalakan toggle "Hapus otomatis" kalau mau.
+- **Rapatkan otomatis.** Objek yang kecil di kanvas 512×512 (misalnya setelah hapus background) diperbesar sampai hampir memenuhi stiker. Bisa dimatikan per stiker di tab Mask.
 - **Teks.**
   - Font bawaan berlisensi OFL yang bisa dipakai offline, katalog Google Fonts, dan impor font `.ttf`/`.otf`.
   - Pengaturan ukuran, jarak huruf, jarak baris, lengkung, rata kiri/tengah/kanan, kapital, tebal, warna, outline, bayangan, dan latar teks.

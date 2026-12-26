@@ -37,7 +37,8 @@ interface StickerDao {
     /** Returns the number of rows changed: 0 when the sticker was deleted meanwhile. */
     @Query(
         "UPDATE stickers SET source_json = :sourceJson, mask_path = :maskPath, keep_background = :keepBackground, " +
-            "layers_json = :layersJson, effect_json = :effectJson, rendered_path = :renderedPath WHERE id = :id",
+            "layers_json = :layersJson, effect_json = :effectJson, auto_fit = :autoFit, " +
+            "rendered_path = :renderedPath WHERE id = :id",
     )
     suspend fun updateContent(
         id: String,
@@ -46,8 +47,13 @@ interface StickerDao {
         keepBackground: Boolean,
         layersJson: String,
         effectJson: String?,
+        autoFit: Boolean,
         renderedPath: String,
     ): Int
+
+    /** Points the sticker at a new render. Returns the rows changed: 0 when it was deleted meanwhile. */
+    @Query("UPDATE stickers SET rendered_path = :renderedPath WHERE id = :id")
+    suspend fun updateRenderedPath(id: String, renderedPath: String): Int
 
     @Query("UPDATE stickers SET sort_order = :order WHERE id = :id")
     suspend fun updateOrder(id: String, order: Int)

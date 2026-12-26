@@ -35,7 +35,8 @@ internal object StickerBitmaps {
         layers: List<Layer>,
         images: Map<String, LayerImage>,
         effect: QualityEffect?,
-    ): Bitmap = renderer.renderSticker(source, mask, layers, images, effect)
+        autoFit: Boolean,
+    ): Bitmap = renderer.renderSticker(source, mask, layers, images, effect, autoFit)
 
     /** Decodes an image file; null when it is missing or not an image. */
     fun decode(file: File): Bitmap? = decodeFile(file)

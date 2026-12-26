@@ -79,6 +79,8 @@ data class EditorUiState(
     val maskRevision: Long = 0,
     /** The "Hapus otomatis" toggle. */
     val autoRemove: Boolean = false,
+    /** The "Rapatkan otomatis" toggle: the saved sticker is zoomed to its content. */
+    val autoFit: Boolean = true,
     val autoStatus: AutoRemoveStatus = AutoRemoveStatus.Idle,
     /** Technical reason for Failed/Unsupported, shown small so the user can report it. */
     val autoErrorDetail: String? = null,
@@ -117,6 +119,12 @@ data class EditorUiState(
     val playbackFrame: Bitmap? = null,
 ) {
     val isAnimated: Boolean get() = timing != null
+
+    /**
+     * True when [effectPreview] is zoomed to the content like the saved sticker. Only on the Efek
+     * tab: on the others, touches must land on the pixels that are drawn.
+     */
+    val previewFitted: Boolean get() = tab == EditorTab.Effect && autoFit && !isAnimated
 
     /** Animated stickers keep their background, so they have no Mask tab; static ones no Animasi tab. */
     fun isTabEnabled(tab: EditorTab): Boolean = when (tab) {

@@ -11,6 +11,8 @@ import com.ikanasinn.stikerin.core.sync.api.PackDto
 import com.ikanasinn.stikerin.core.sync.api.SavePackDto
 import com.ikanasinn.stikerin.core.sync.api.SourceKinds
 import com.ikanasinn.stikerin.core.sync.api.StickerDto
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -49,9 +51,18 @@ internal object BackupMapper {
     private const val TYPE_IMAGE = "image"
     private const val TYPE_TEXT = "text"
 
-    /** fps and crop of a GIF or video, kept in the sticker's `sourceOptions`. */
+    /**
+     * fps and crop of a GIF or video, kept in the sticker's `sourceOptions`. A static sticker
+     * stores [autoFit] there, and only when it is off: the default needs no entry, so existing
+     * backups read the same on every version.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
     @Serializable
-    data class SourceOptions(val fps: Int? = null, val crop: CropState? = null)
+    data class SourceOptions(
+        val fps: Int? = null,
+        val crop: CropState? = null,
+        @EncodeDefault(EncodeDefault.Mode.NEVER) val autoFit: Boolean? = null,
+    )
 
     /** Files of a local pack that have to be on the server, by local path. */
     data class FileUse(val path: String, val kind: String)
@@ -97,12 +108,20 @@ internal object BackupMapper {
             maskFileId = sticker.maskPath?.let(fileId),
             trimStartMs = animated?.trimStartMs?.toInt(),
             trimEndMs = animated?.trimEndMs?.toInt(),
-            sourceOptions = animated?.let {
-                json.encodeToJsonElement(SourceOptions(fps = it.fps, crop = it.crop)) as JsonObject
-            },
+            sourceOptions = sourceOptions(sticker, animated),
             effect = sticker.effect?.let { json.encodeToJsonElement(it) },
             layers = JsonArray(sticker.layers.mapNotNull { layer -> toLayerJson(layer, fileId, font) }),
         )
+    }
+
+    /** A GIF or video stores fps and crop. A static sticker stores only "autoFit": false. */
+    private fun sourceOptions(sticker: BackupSticker, animated: StickerSource.Animated?): JsonObject? {
+        val options = when {
+            animated != null -> SourceOptions(fps = animated.fps, crop = animated.crop)
+            !sticker.autoFit -> SourceOptions(autoFit = false)
+            else -> return null
+        }
+        return json.encodeToJsonElement(options) as JsonObject
     }
 
     private fun toLayerJson(
@@ -183,6 +202,7 @@ internal object BackupMapper {
                 maskPath = dto.maskFileId?.let { files[it] ?: return null },
                 layers = dto.layers.mapNotNull { toLayer(it, files) },
                 effect = dto.effect?.takeIf { it is JsonObject }?.let { decode<QualityEffect>(pack.id, it) },
+                autoFit = options.autoFit ?: true,
             )
         }
         return BackupPack(

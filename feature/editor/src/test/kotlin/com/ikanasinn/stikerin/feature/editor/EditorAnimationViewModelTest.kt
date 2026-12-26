@@ -72,6 +72,18 @@ class EditorAnimationViewModelTest {
     }
 
     @Test
+    fun animatedSticker_cannotChangeAutoFit() = runTest {
+        val vm = viewModel(autoRemove = false)
+        advanceUntilIdle()
+        val before = vm.uiState.value.autoFit
+
+        vm.setAutoFit(!before)
+
+        assertThat(vm.uiState.value.autoFit).isEqualTo(before)
+        assertThat(vm.uiState.value.hasChanges).isFalse()
+    }
+
+    @Test
     fun staticSticker_hasNoAnimationTab() = runTest {
         stickers.sources["s1"] = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         packs.edit("p1") { it.copy(stickers = it.stickers + testSticker("s1")) }

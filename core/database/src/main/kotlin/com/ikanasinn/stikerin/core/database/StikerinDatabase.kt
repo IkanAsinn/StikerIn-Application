@@ -13,13 +13,15 @@ import com.ikanasinn.stikerin.core.database.entity.SyncFileEntity
 
 @Database(
     entities = [PackEntity::class, StickerEntity::class, SyncFileEntity::class, DeletedPackEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
     autoMigrations = [
         // v2: packs.tray_sticker_id
         AutoMigration(from = 1, to = 2),
         // v3: backup sync (packs.synced_version/remote_version, sync_files, sync_deleted_packs)
         AutoMigration(from = 2, to = 3),
+        // v4: stickers.auto_fit (existing rows get 1)
+        AutoMigration(from = 3, to = 4),
     ],
 )
 abstract class StikerinDatabase : RoomDatabase() {

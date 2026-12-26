@@ -70,6 +70,8 @@ private data class Snapshot(
     val effect: QualityEffect?,
     /** Trim and fps of an animated sticker; null for a static one. */
     val timing: AnimatedTiming? = null,
+    /** The "Rapatkan otomatis" toggle: zoom the saved sticker to its content. */
+    val autoFit: Boolean = true,
 )
 
 /** What a stroke paints on. */
@@ -92,7 +94,8 @@ class EditorViewModel @Inject constructor(
 ) : ViewModel() {
 
     val stickerId: String = checkNotNull(savedStateHandle[STICKER_ID_ARG]) { "Missing $STICKER_ID_ARG" }
-    private val autoRemoveOnOpen: Boolean = savedStateHandle[AUTO_REMOVE_ARG] ?: false
+    /** True for a sticker fresh from the picker. The background is not removed until the user turns it on. */
+    private val openedFromPicker: Boolean = savedStateHandle[AUTO_REMOVE_ARG] ?: false
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState
@@ -187,7 +190,7 @@ class EditorViewModel @Inject constructor(
         val animated = sticker.source as? StickerSource.Animated
         animatedSource = animated
         val timing = animated?.let { AnimatedTiming(it.trimStartMs, it.trimEndMs, it.fps) }
-        val snapshot = Snapshot(mask, !sticker.keepBackground && animated == null, sticker.layers, images, sticker.effect, timing)
+        val snapshot = Snapshot(mask, !sticker.keepBackground && animated == null, sticker.layers, images, sticker.effect, timing, sticker.autoFit)
         saved = snapshot
         snapshot.effect?.let { keepTextSharp = it.keepTextSharp }
         val unsupported = try {
@@ -204,11 +207,12 @@ class EditorViewModel @Inject constructor(
                 source = source,
                 mask = mask,
                 autoRemove = snapshot.autoRemove,
+                autoFit = snapshot.autoFit,
                 layers = snapshot.layers,
                 images = snapshot.images,
                 effect = snapshot.effect,
                 autoStatus = if (unsupported) AutoRemoveStatus.Unsupported else AutoRemoveStatus.Idle,
-                isNew = autoRemoveOnOpen,
+                isNew = openedFromPicker,
                 timing = timing,
                 tab = if (animated != null) EditorTab.Animation else it.tab,
                 animation = animated?.let { _ -> AnimationUi(durationMs = maxOf(timing!!.trimEndMs, 1)) },
@@ -219,12 +223,10 @@ class EditorViewModel @Inject constructor(
             loadAnimation(animated)
             return
         }
-        // A sticker fresh from the picker gets its background removed right away.
-        if (autoRemoveOnOpen && editable.mask == null && !unsupported) runAutoRemove()
     }
 
     private fun EditorUiState.snapshot(): Snapshot? =
-        mask?.let { Snapshot(it, autoRemove, layers, images, effect, timing) }
+        mask?.let { Snapshot(it, autoRemove, layers, images, effect, timing, autoFit) }
 
     /** Replaces the editor state, recording the old one for undo (once per [coalesce] key). */
     private fun applyChange(next: Snapshot, coalesce: Any? = null) {
@@ -246,6 +248,7 @@ class EditorViewModel @Inject constructor(
             state.copy(
                 mask = snapshot.mask,
                 autoRemove = snapshot.autoRemove,
+                autoFit = snapshot.autoFit,
                 layers = snapshot.layers,
                 images = snapshot.images,
                 effect = snapshot.effect,
@@ -276,6 +279,7 @@ class EditorViewModel @Inject constructor(
 
     fun selectTab(tab: EditorTab) {
         if (!_uiState.value.isTabEnabled(tab)) return
+        val previous = _uiState.value
         _uiState.update { state ->
             val keep = when (tab) {
                 EditorTab.Text -> state.selectedLayer is Layer.Text
@@ -291,6 +295,7 @@ class EditorViewModel @Inject constructor(
             state.copy(tab = tab, selectedLayerId = selected, imageMaskEditing = false)
         }
         coalesceKey = null
+        onPreviewFitChanged(previous)
     }
 
     fun selectTextSubTab(subTab: TextSubTab) = _uiState.update { it.copy(textSubTab = subTab) }
@@ -299,8 +304,10 @@ class EditorViewModel @Inject constructor(
     fun selectLayer(id: String) {
         val layer = _uiState.value.layers.firstOrNull { it.id == id } ?: return
         val tab = if (layer is Layer.Text) EditorTab.Text else EditorTab.Image
+        val previous = _uiState.value
         _uiState.update { it.copy(selectedLayerId = id, tab = tab, imageMaskEditing = false) }
         coalesceKey = null
+        onPreviewFitChanged(previous)
     }
 
     fun clearSelection() {
@@ -632,6 +639,15 @@ class EditorViewModel @Inject constructor(
         previewRequests.value++
     }
 
+    /** Renders the preview again when a tab change turned its zoom on or off. */
+    private fun onPreviewFitChanged(previous: EditorUiState) {
+        val state = _uiState.value
+        if (state.effect == null || state.previewFitted == previous.previewFitted) return
+        // A zoomed preview must not stay under the brush or the layer handles: they would be off.
+        if (!state.previewFitted) _uiState.update { it.copy(effectPreview = null) }
+        requestPreview()
+    }
+
     private suspend fun renderPreview() {
         val state = _uiState.value
         val effect = state.effect ?: return
@@ -641,7 +657,9 @@ class EditorViewModel @Inject constructor(
         val baseMask = mask.copy().takeUnless { it.isFullyOpaque }
         val images = state.images.mapValues { LayerImage(it.value.bitmap, it.value.mask?.copy()) }
         val preview = try {
-            withContext(renderDispatcher) { renderer.renderSticker(source, baseMask, state.layers, images, effect) }
+            withContext(renderDispatcher) {
+                renderer.renderSticker(source, baseMask, state.layers, images, effect, autoFit = state.previewFitted)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -764,6 +782,14 @@ class EditorViewModel @Inject constructor(
             val current = state.snapshot() ?: return
             applyChange(current.copy(mask = AlphaMask.opaque(current.mask.width, current.mask.height), autoRemove = false))
         }
+    }
+
+    /** Turns "Rapatkan otomatis" on or off. Takes effect when the sticker is saved. */
+    fun setAutoFit(enabled: Boolean) {
+        val state = _uiState.value
+        if (!state.canEdit || state.isAnimated || enabled == state.autoFit) return
+        val current = state.snapshot() ?: return
+        applyChange(current.copy(autoFit = enabled))
     }
 
     /** Retries after a failed download or segmentation. */
@@ -994,6 +1020,7 @@ class EditorViewModel @Inject constructor(
                     images = snapshot.images.mapValues { LayerImage(it.value.bitmap, it.value.mask) },
                     effect = snapshot.effect,
                     timing = snapshot.timing,
+                    autoFit = snapshot.autoFit,
                 )
                 when (val result = stickerRepository.updateSticker(stickerId, edit)) {
                     is UpdateStickerResult.Success -> null
