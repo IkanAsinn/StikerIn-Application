@@ -120,6 +120,12 @@ data class EditorUiState(
 ) {
     val isAnimated: Boolean get() = timing != null
 
+    /**
+     * True when [effectPreview] is zoomed to the content like the saved sticker. Only on the Efek
+     * tab: on the others, touches must land on the pixels that are drawn.
+     */
+    val previewFitted: Boolean get() = tab == EditorTab.Effect && autoFit && !isAnimated
+
     /** Animated stickers keep their background, so they have no Mask tab; static ones no Animasi tab. */
     fun isTabEnabled(tab: EditorTab): Boolean = when (tab) {
         EditorTab.Mask -> !isAnimated

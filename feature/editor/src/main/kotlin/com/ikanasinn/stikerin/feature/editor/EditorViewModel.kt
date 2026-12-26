@@ -279,6 +279,7 @@ class EditorViewModel @Inject constructor(
 
     fun selectTab(tab: EditorTab) {
         if (!_uiState.value.isTabEnabled(tab)) return
+        val previous = _uiState.value
         _uiState.update { state ->
             val keep = when (tab) {
                 EditorTab.Text -> state.selectedLayer is Layer.Text
@@ -294,6 +295,7 @@ class EditorViewModel @Inject constructor(
             state.copy(tab = tab, selectedLayerId = selected, imageMaskEditing = false)
         }
         coalesceKey = null
+        onPreviewFitChanged(previous)
     }
 
     fun selectTextSubTab(subTab: TextSubTab) = _uiState.update { it.copy(textSubTab = subTab) }
@@ -302,8 +304,10 @@ class EditorViewModel @Inject constructor(
     fun selectLayer(id: String) {
         val layer = _uiState.value.layers.firstOrNull { it.id == id } ?: return
         val tab = if (layer is Layer.Text) EditorTab.Text else EditorTab.Image
+        val previous = _uiState.value
         _uiState.update { it.copy(selectedLayerId = id, tab = tab, imageMaskEditing = false) }
         coalesceKey = null
+        onPreviewFitChanged(previous)
     }
 
     fun clearSelection() {
@@ -635,6 +639,15 @@ class EditorViewModel @Inject constructor(
         previewRequests.value++
     }
 
+    /** Renders the preview again when a tab change turned its zoom on or off. */
+    private fun onPreviewFitChanged(previous: EditorUiState) {
+        val state = _uiState.value
+        if (state.effect == null || state.previewFitted == previous.previewFitted) return
+        // A zoomed preview must not stay under the brush or the layer handles: they would be off.
+        if (!state.previewFitted) _uiState.update { it.copy(effectPreview = null) }
+        requestPreview()
+    }
+
     private suspend fun renderPreview() {
         val state = _uiState.value
         val effect = state.effect ?: return
@@ -644,7 +657,9 @@ class EditorViewModel @Inject constructor(
         val baseMask = mask.copy().takeUnless { it.isFullyOpaque }
         val images = state.images.mapValues { LayerImage(it.value.bitmap, it.value.mask?.copy()) }
         val preview = try {
-            withContext(renderDispatcher) { renderer.renderSticker(source, baseMask, state.layers, images, effect) }
+            withContext(renderDispatcher) {
+                renderer.renderSticker(source, baseMask, state.layers, images, effect, autoFit = state.previewFitted)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
