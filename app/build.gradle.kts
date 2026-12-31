@@ -14,7 +14,7 @@ android {
         versionName = "1.1.0"
 
         // Optional backup (see README): the Authentik provider, its public client and the API.
-        // gradle.properties has example values; a build with them shows the backup as not set up.
+        // gradle.properties has the production server; example.com values show the backup as not set up.
         buildConfigField("String", "BACKUP_AUTH_ISSUER", backupSetting("stikerin.backup.authIssuer"))
         buildConfigField("String", "BACKUP_AUTH_CLIENT_ID", backupSetting("stikerin.backup.authClientId"))
         buildConfigField("String", "BACKUP_API_URL", backupSetting("stikerin.backup.apiUrl"))

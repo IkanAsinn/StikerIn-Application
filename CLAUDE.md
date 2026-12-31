@@ -182,7 +182,7 @@ Setiap fase menghasilkan APK yang bisa saya coba di HP.
 
 - App tetap offline-first, login opsional. Semua kode ada di `core/sync`; UI-nya di bagian Backup pada `feature/settings`.
 - Login: Authentik milik saya (OIDC), AppAuth-Android dengan authorization code + PKCE, public client, redirect `com.ikanasinn.stikerin:/oauth2redirect`, scope `openid profile offline_access stikerin-roles`. AuthState dienkripsi dengan kunci AES-GCM dari Android Keystore.
-- Konfigurasi lewat Gradle property `stikerin.backup.authIssuer`, `stikerin.backup.authClientId`, `stikerin.backup.apiUrl` (lihat README). Selama nilainya masih `example.com`, bagian Backup menampilkan "belum tersedia".
+- Konfigurasi lewat Gradle property `stikerin.backup.authIssuer`, `stikerin.backup.authClientId`, `stikerin.backup.apiUrl` (lihat README). Nilai bawaan di `gradle.properties` memakai server produksi. Kalau nilainya `example.com`, bagian Backup menampilkan "belum tersedia".
 - API di repo terpisah `StikerIn-API`: ASP.NET Core (controller), Dapper + stored function PostgreSQL (tanpa EF Core), file di SeaweedFS lewat presigned URL S3, kuota per user. Semua id UUIDv7; server menolak versi lain.
 - Endpoint (semua di bawah `/api/v1`, respons dibungkus `{ success, message, data, errors }`):
   `GET /users/me`, `DELETE /users/me` (hapus akun dan semua backup), `GET /packs?since=` (cursor `nextSince`), `GET /packs/{id}`, `POST /packs` (pack baru), `PUT /packs/{id}` dengan `baseVersion` di body (409 kalau versi server berbeda), `DELETE /packs/{id}`, `POST /files/upload-url`, `POST /files/{id}/confirm`, `GET /files/{id}/download-url`.
