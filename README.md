@@ -111,7 +111,7 @@ Tech stack: Kotlin, Coroutines + Flow, Jetpack Compose + Material 3, Hilt, Room,
 
 Pack bisa di-backup ke server [StikerIn-API](https://github.com/IkanAsinn/StikerIn-API) supaya bisa dipulihkan di HP lain. Login memakai Authentik (OIDC). Tanpa login, app berjalan sepenuhnya offline.
 
-Atur server lewat Gradle property, misalnya di `~/.gradle/gradle.properties` atau dengan `-P` saat build:
+Nilai bawaan di `gradle.properties` memakai server produksi. Untuk server lain, timpa di `~/.gradle/gradle.properties` atau dengan `-P` saat build:
 
 | Property | Isi |
 | --- | --- |
@@ -119,7 +119,7 @@ Atur server lewat Gradle property, misalnya di `~/.gradle/gradle.properties` ata
 | `stikerin.backup.authClientId` | Client ID provider OAuth2 (public client) |
 | `stikerin.backup.apiUrl` | URL dasar API, mis. `https://api.domainmu/` |
 
-Nilai bawaan di `gradle.properties` hanya contoh (`example.com`); selama itu dipakai, bagian Backup di Pengaturan menampilkan "belum tersedia".
+Untuk build tanpa backup, isi alamatnya dengan `example.com`; bagian Backup di Pengaturan lalu menampilkan "belum tersedia".
 
 Di Authentik, provider aplikasinya harus:
 
