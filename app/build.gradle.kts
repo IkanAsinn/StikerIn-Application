@@ -10,8 +10,8 @@ android {
     defaultConfig {
         // Final package (see CLAUDE.md): the WhatsApp sticker provider authority is derived from it.
         applicationId = "com.ikanasinn.stikerin"
-        versionCode = 11
-        versionName = "1.1.0"
+        versionCode = 12
+        versionName = "1.2.0"
 
         // Optional backup (see README): the Authentik provider, its public client and the API.
         // gradle.properties has the production server; example.com values show the backup as not set up.
